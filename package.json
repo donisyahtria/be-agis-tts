@@ -1,0 +1,40 @@
+{
+  "name": "time-to-study-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "build": "npm run generate:postgresql",
+    "dev:e2e": "node scripts/prepare-e2e.mjs",
+    "generate": "prisma generate",
+    "generate:postgresql": "prisma generate --schema prisma/schema.postgresql.prisma",
+    "db:setup": "node scripts/prepare-local.mjs && prisma generate && prisma db push && node prisma/seed.js",
+    "db:deploy": "prisma migrate deploy --schema prisma/schema.postgresql.prisma",
+    "db:seed": "node prisma/seed.js",
+    "db:studio": "prisma studio",
+    "test": "node --test tests/*.test.js",
+    "format": "prettier --write src tests scripts api package.json vercel.json README.md docs/*.md prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "prisma": "6.19.0",
+    "prettier": "^3.6.2"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.1",
+      "deepmerge-ts": "^8.0.0"
+    }
+  }
+}

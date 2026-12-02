@@ -1,0 +1,115 @@
+// PETA DATABASE TIME TO STUDY
+// Dibaca oleh Prisma CLI: generate membentuk @prisma/client; db push/migrate membuat tabel.
+// Runtime memakai Client tersebut melalui src/db/prisma.js, lalu dipanggil service.
+// Kedua berkas schema memakai model yang sama. Provider sqlite untuk lokal; postgresql untuk deploy.
+// Panduan model, relasi, dan contoh JSON: docs/alur-backend.md.
+
+// Tentukan generator kode yang dipakai import { PrismaClient } dari @prisma/client.
+generator client {
+  provider = "prisma-client-js"
+}
+
+// DATABASE_URL disediakan backend/.env atau environment hosting. File schema tidak menyimpan password koneksi.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Akun siswa/guru. Dipakai auth.service untuk login, state.service untuk data tampilan,
+/// student.service untuk data belajar, dan account.service untuk profil guru.
+/// User mempunyai banyak Session dan Message melalui relasi di bawah.
+model User {
+  /// Primary key akun berupa cuid; berbeda dari email login. Service mengambil ID ini dari session.
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  /// Hasil salt:scrypt dari utils/password.js. Password asli tidak disimpan di kolom ini.
+  passwordHash String
+  /// Nilai aplikasi: siswa atau guru. Zod dan middleware membatasi nilainya; tipe kolom tetap String.
+  role         String
+  /// Nama kelas siswa, misalnya X-1. Ini teks biasa, bukan foreign key Prisma ke Classroom.
+  cls          String    @default("")
+  /// Teks profil sekolah. Ini bukan schoolId untuk isolasi banyak sekolah; instalasi memakai satu sekolah.
+  school       String    @default("")
+  /// JSON rencana, tugas, catatan, refleksi, kebiasaan, dan fokus. Bentuknya dijaga student.schema.js.
+  /// Pesan konsultasi tidak disimpan dalam JSON ini; gunakan model Message.
+  data         Json
+  /// Versi User.data. student.service hanya menyimpan jika versi kiriman sama, lalu menaikkannya.
+  revision     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  /// Field relasi untuk membaca session milik akun. Foreign key fisiknya ada pada Session.userId.
+  sessions     Session[]
+  /// Pesan yang dikirim siswa ini. Foreign key fisiknya ada pada Message.studentId.
+  messages     Message[]
+}
+
+/// Bukti login yang dibuat session.service.js dan dibaca middleware/session.js pada request berikutnya.
+/// Banyak session dapat menunjuk User yang sama, misalnya satu per perangkat/browser.
+model Session {
+  /// SHA-256 dari token cookie. Token asli hanya dikirim ke browser melalui cookie HttpOnly.
+  tokenHash String   @id
+  /// Menghubungkan session dengan User.id agar middleware bisa mengisi req.user.
+  userId    String
+  /// Batas tujuh hari. Service memeriksa tanggal ini; database tidak otomatis menghapus record pada jam ini.
+  expiresAt DateTime
+  /// onDelete: Cascade menghapus session jika akun User dihapus. Reset data belajar tidak menghapus akun.
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Index membantu pencarian session berdasarkan pemilik, misalnya saat mengganti password.
+  @@index([userId])
+  // Index mendukung pembersihan session kedaluwarsa oleh createSession().
+  @@index([expiresAt])
+}
+
+/// Kelas yang dapat dipilih saat daftar. auth.service memeriksa open; school.service membuat/memperbaruinya.
+/// Nama kelas dicocokkan dengan User.cls pada level aplikasi, tanpa relasi foreign key.
+model Classroom {
+  /// Nama kelas sekaligus primary key; dipakai upsert agar kelas lama diperbarui dan kelas baru dibuat.
+  name String  @id
+  /// false menutup pendaftaran baru pada kelas ini, bukan menonaktifkan akun yang sudah terdaftar.
+  open Boolean @default(true)
+}
+
+// Data bersama sekolah dikelola akun guru yang diundang pada instalasi ini.
+// Satu instalasi untuk satu sekolah. Data bersama dikelola guru BK.
+/// Satu record ber-ID school: tips, tindak lanjut, lampiran panduan, dan pengingat milik guru.
+/// school.service memperbarui record ini; state.service memilih bagian yang boleh dilihat setiap peran.
+model SchoolState {
+  /// Identitas singleton yang dipakai seed.js dan school/state service; bukan ID sekolah dinamis.
+  id          String @id @default("school")
+  /// Daftar tips { id, t: judul, b: isi, pub: terbit }. Siswa/pengunjung hanya menerima pub=true.
+  content     Json
+  /// Daftar tindak lanjut guru { id, text, done }.
+  follow      Json
+  /// Metadata/URL per topik 0–8. API menamainya guideAttachments; tidak menyimpan file biner.
+  attachments Json
+  /// Pengingat guru; API menamainya guruReminders. Pengingat pribadi siswa ada di User.data.
+  reminders   Json
+  /// Versi data sekolah; terpisah dari revision User dan Message.
+  revision    Int    @default(0)
+}
+
+/// Konsultasi siswa dan satu balasan/status terkini dari guru; bukan tabel percakapan multi-balasan.
+/// message.service menulisnya, state.service menyusun inbox guru dan outbox siswa.
+model Message {
+  /// ID string dari frontend untuk mengenali retry; tidak memakai default cuid seperti User.id.
+  id         String   @id
+  /// Pemilik pesan berasal dari req.user.id, bukan ID siswa yang dipilih dalam request body.
+  studentId  String
+  topic      String
+  text       String
+  /// Salinan refleksi yang sengaja dilampirkan saat mengirim. Berbeda dari izin berbagi refleksi utama saat ini.
+  sharedText String   @default("")
+  /// Balasan guru saat ini; pembaruan mengganti kolom ini, tidak membuat riwayat balasan baru.
+  reply      String   @default("")
+  /// Status yang diperbolehkan replyInput: Baru, Diproses, atau Selesai.
+  status     String   @default("Baru")
+  /// Versi pesan yang diperiksa saat guru mengubah balasan/status.
+  revision   Int      @default(0)
+  createdAt  DateTime @default(now())
+  /// Relasi ke akun pengirim. Penghapusan User ikut menghapus Message; reset belajar menghapusnya secara eksplisit.
+  student    User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  // Mendukung pengambilan riwayat pesan seorang siswa dengan urutan waktu.
+  @@index([studentId, createdAt])
+}
