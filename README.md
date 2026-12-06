@@ -98,3 +98,7 @@ Peta 54 kebutuhan dan formulir/manual test berada di repo frontend pada docs/sta
 ## Pembuatan akun
 
 Siswa dapat mendaftar sendiri dengan memilih sekolah aktif dan kelas terbuka serta menyetujui penggunaan data. Admin juga dapat membuatkan akun siswa. Guru BK tidak mendaftar mandiri: buka `/admin/login` sebagai admin → **Pengguna** → **Tambah pengguna** → pilih **Guru BK**, isi nama, email, sekolah dan kata sandi (NIP opsional), lalu simpan. Sampaikan kredensial kepada guru melalui jalur pribadi; guru masuk melalui Login → Guru BK. Akun guru yang sudah terdaftar tetap dapat digunakan. Admin pertama dibuat dengan `npm.cmd run admin:create` di backend; admin berikutnya dapat ditambahkan oleh admin yang sudah masuk.
+
+## Identitas dan penyerahan karya
+
+Created by **Doni Syahtria** (pengembangan web). Konsep, proposal dan HTML awal: **Asyura Nur Agisha**. Lihat [kontribusi](AUTHORS.md), [ketentuan penggunaan](LICENSE.md), [hak pihak ketiga](THIRD_PARTY_NOTICES.md) dan [panduan penyerahan/arsip](docs/penyerahan/README.md).

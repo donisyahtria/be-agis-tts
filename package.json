@@ -21,7 +21,8 @@
     "format": "prettier --write src tests scripts api package.json vercel.json README.md docs/*.md prisma/seed.js",
     "admin:create": "node scripts/create-admin.mjs",
     "production:check": "node scripts/prepare-production.mjs",
-    "production:prepare": "node scripts/prepare-production.mjs"
+    "production:prepare": "node scripts/prepare-production.mjs",
+    "handover:archive": "python scripts/archive-handover.py"
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
@@ -39,5 +40,6 @@
       "effect": "^3.22.1",
       "deepmerge-ts": "^8.0.0"
     }
-  }
+  },
+  "license": "SEE LICENSE IN LICENSE.md"
 }

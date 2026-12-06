@@ -8,3 +8,7 @@ node_modules/
 prisma/*.db
 prisma/*.db-*
 *.log
+
+# Arsip source/manifest penyerahan disimpan lokal, tidak dipublikasikan otomatis.
+releases/
+__pycache__/

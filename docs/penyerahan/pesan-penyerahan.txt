@@ -1,0 +1,24 @@
+Yth. [nama penerima],
+
+Bersama pesan ini saya, Asyura Nur Agisha, menyerahkan Time to Study versi 1.0.0 untuk keperluan penilaian tugas [mata kuliah/kegiatan].
+
+Kontribusi karya:
+- Asyura Nur Agisha: konsep, proposal akademik dan HTML awal.
+- Doni Syahtria: pengembangan serta integrasi frontend, backend, database, pengujian teknis dan persiapan deployment.
+
+Alamat aplikasi: https://timetostudy-olive.vercel.app
+Tentang karya: https://timetostudy-olive.vercel.app/tentang-karya
+Ketentuan penggunaan: https://timetostudy-olive.vercel.app/ketentuan-penggunaan
+
+Tujuan dan lingkup penyerahan: pemeriksaan, demonstrasi dan penilaian akademik. Mohon identitas serta kontribusi pembuat tetap dicantumkan ketika karya digunakan atau ditampilkan. Apabila ada rencana pitching, publikasi ulang, distribusi source, pengembangan lanjutan atau penggunaan komersial di luar izin yang diberikan, mohon dibicarakan terlebih dahulu untuk memperoleh persetujuan tertulis dari pemegang hak terkait, dengan memperhatikan aturan institusi dan perjanjian yang berlaku.
+
+Berkas yang diserahkan: [nama berkas dan versi].
+Manifest/checksum SHA-256: [nama checksum dan nilai hash aktual].
+Tanggal penyerahan: [isi tanggal pengiriman sebenarnya].
+Skenario/akun demo: [disampaikan secara pribadi bila diperlukan; jangan menuliskan kredensial hosting/database].
+
+Mohon konfirmasi penerimaan dan lingkup penggunaan yang disepakati. Pesan ini tidak menyatakan bahwa persetujuan sudah diberikan sebelum ada konfirmasi sebenarnya.
+
+Terima kasih,
+Asyura Nur Agisha
+[kontak yang memang disetujui untuk dibagikan]
