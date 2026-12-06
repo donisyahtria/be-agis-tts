@@ -15,8 +15,8 @@ backend/
 │   └── utils/            # Password, profil publik, error
 ├── api/index.js           # Adapter function Vercel
 ├── public/robots.txt      # Aset minimum deployment backend
-├── prisma/                # SQLite/PostgreSQL schema, migrasi, seed
-├── scripts/               # Setup file SQLite dan API untuk tes browser
+├── prisma/                # Satu schema PostgreSQL, migrasi, seed
+├── scripts/               # Validasi URL PostgreSQL dan schema terisolasi untuk tes browser
 ├── tests/                 # Integrasi API
 ├── docs/                  # Alur, struktur, deploy
 ├── .env.example, .gitignore
@@ -26,6 +26,6 @@ backend/
 
 Request masuk ke app.js, diperiksa Origin/session, diarahkan router, divalidasi schema, lalu service menjalankan aturan dan query melalui Prisma. Profil/data dibatasi di backend sebelum dikirim ke browser. Frontend tidak menentukan userId pemilik data belajar.
 
-Kontrak tetap memakai `/api/auth`, `/api/state`, `/api/student`, `/api/school`, `/api/messages`, dan `/api/account`. Pemisahan repo tidak mengubah bentuk data atau aturan akses. SQLite lokal diabaikan Git; PostgreSQL produksi disiapkan lewat migrasi dan seed pada database tujuan.
+Kontrak tetap memakai `/api/auth`, `/api/state`, `/api/student`, `/api/school`, `/api/messages`, dan `/api/account`. Pemisahan repo tidak mengubah bentuk data atau aturan akses. PostgreSQL lokal/produksi disiapkan lewat migrasi dan seed pada database tujuan; tes memakai schema acak tersendiri.
 
-Frontend mengakses domainnya sendiri; proxy frontend meneruskan request ke domain backend ini. Di Vercel, api/index.js menjalankan Express yang sama dengan tes/lokal tanpa membuka port sendiri. Untuk menambah fitur backend, daftarkan route, schema, dan service; perbarui kedua schema Prisma jika model berubah. Lihat [alur backend](alur-backend.md).
+Frontend mengakses domainnya sendiri; proxy frontend meneruskan request ke domain backend ini. Di Vercel, api/index.js menjalankan Express yang sama dengan tes/lokal tanpa membuka port sendiri. Untuk menambah fitur backend, daftarkan route, schema, dan service; perbarui schema.prisma dan buat migrasi baru jika model berubah. Lihat [alur backend](alur-backend.md).

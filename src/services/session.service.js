@@ -37,11 +37,15 @@ export async function findSession(cookieHeader) {
       tokenHash: hashToken(token),
     },
     include: {
-      user: true,
+      user: { include: { schoolRecord: true } },
     },
   });
   // Record yang ditemukan belum tentu masih berlaku; cek waktu kedaluwarsanya sebelum memberi identitas pengguna.
-  return session?.expiresAt > new Date() ? session : null;
+  return session?.expiresAt > new Date() &&
+    session.user.active &&
+    (session.user.role === 'admin' || session.user.schoolRecord?.active)
+    ? session
+    : null;
 }
 /**
  * Buat token acak dan record Session selama tujuh hari.

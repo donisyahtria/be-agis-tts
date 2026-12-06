@@ -22,6 +22,4 @@ export const env = {
   appOrigin:
     process.env.APP_ORIGIN ||
     (process.env.NODE_ENV !== 'production' ? 'http://localhost:5173' : ''),
-  // auth.service.js memerlukan kode ini untuk pendaftaran guru; string kosong menutup pendaftaran guru.
-  teacherInviteCode: process.env.TEACHER_INVITE_CODE || '',
 };

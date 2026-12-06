@@ -1,14 +1,15 @@
 # Panduan membaca alur backend
+> Perluasan tiga peran, multi-sekolah, dan resource baru dijelaskan pada [alur terbaru](backend-tahap-pdf.md). Alur file lama di bawah tetap menjadi pendamping pembacaan.
 
 Mulai dari [prepare-local.mjs](../scripts/prepare-local.mjs) jika sedang menyiapkan database, atau [index.js](../src/index.js) jika ingin mengikuti request saat aplikasi berjalan. Panduan ini mengikuti kode yang tersedia di proyek, termasuk jalur gagal dan hubungan ke frontend.
 
 ## 1. Bedakan tiga waktu eksekusi
 
-| Tahap           | Pemicu dari root repo backend | Yang terjadi                                                                                            |
-| --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Persiapan lokal | `npm.cmd run db:setup`        | Menyiapkan file SQLite, menghasilkan Prisma Client, membuat/menyesuaikan tabel, lalu mengisi data awal. |
-| Startup         | `npm.cmd run dev`             | Memuat konfigurasi, merangkai Express, lalu membuka port HTTP.                                          |
-| Setiap request  | Browser mengakses `/api/...`  | Memeriksa request/session, menjalankan route yang cocok, lalu mengembalikan respons JSON.               |
+| Tahap           | Pemicu dari root repo backend | Yang terjadi                                                                                      |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| Persiapan lokal | `npm.cmd run db:setup`        | Memeriksa URL PostgreSQL, menghasilkan Prisma Client, menerapkan migrasi, lalu mengisi data awal. |
+| Startup         | `npm.cmd run dev`             | Memuat konfigurasi, merangkai Express, lalu membuka port HTTP.                                    |
+| Setiap request  | Browser mengakses `/api/...`  | Memeriksa request/session, menjalankan route yang cocok, lalu mengembalikan respons JSON.         |
 
 `prepare-local.mjs` dan `seed.js` merupakan proses persiapan. Keduanya tidak dijalankan setiap kali siswa login atau menyimpan tugas. Service baru melakukan pekerjaannya saat route memanggil fungsi terkait; mengimpor sebuah fungsi belum berarti menjalankan isi fungsi itu.
 
@@ -17,7 +18,7 @@ Mulai dari [prepare-local.mjs](../scripts/prepare-local.mjs) jika sedang menyiap
 | Urutan | File                                                                                                                          | Fokus saat membaca                                                  |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | 1      | [package.json](../package.json)                                                                                               | Perintah apa yang menjalankan file mana?                            |
-| 2      | [scripts/prepare-local.mjs](../scripts/prepare-local.mjs)                                                                     | Bagaimana file SQLite lokal tersedia?                               |
+| 2      | [scripts/prepare-local.mjs](../scripts/prepare-local.mjs)                                                                     | Bagaimana URL PostgreSQL diperiksa sebelum migrasi?                 |
 | 3      | [prisma/schema.prisma](../prisma/schema.prisma) dan [seed.js](../prisma/seed.js)                                              | Data apa yang disimpan dan apa isi awalnya?                         |
 | 4      | [config/env.js](../src/config/env.js)                                                                                         | Dari mana port, URL database, dan konfigurasi lain berasal?         |
 | 5      | [src/index.js](../src/index.js)                                                                                               | Di mana port dibuka?                                                |
@@ -33,38 +34,33 @@ Mulai dari [prepare-local.mjs](../scripts/prepare-local.mjs) jika sedang menyiap
 
 Komentar di awal file menggunakan pola **TUJUAN**, **DIPANGGIL DARI**, dan **TERHUBUNG KE**. Komentar di atas fungsi menjelaskan masukannya, hasilnya, dan siapa yang memakainya. Komentar di dalam fungsi menjelaskan keputusan penting seperti pemeriksaan revisi atau transaksi.
 
-## 3. Persiapan database, mulai dari file yang sedang dibuka
+## 3. Persiapan PostgreSQL
 
-Jalankan semua perintah pada panduan ini dari root repo **backend**. Repo ini memiliki package.json dan package-lock.json sendiri, tanpa npm workspaces:
+Lokal, tes, dan deploy memakai PostgreSQL dengan satu file `prisma/schema.prisma`. Siapkan database terlebih dahulu di PostgreSQL/pgAdmin, lalu isi DATABASE_URL pada .env. Contoh URL ada pada [.env.example](../.env.example); gunakan nama/user/password milikmu. Jika memakai contoh nama database, buat `time_to_study`. Nama database lokal yang sudah kamu konfigurasi dapat berbeda.
+
+Jalankan dari root repo backend:
 
 ```text
-package.json: db:setup
+npm.cmd run db:setup
   → node scripts/prepare-local.mjs
   → prisma generate
-  → prisma db push
+  → prisma migrate deploy
   → node prisma/seed.js
 ```
 
-Tanda `&&` pada script berarti tahap berikutnya hanya berjalan jika tahap sebelumnya berhasil.
+Tanda `&&` pada package.json berarti tahap berikutnya hanya berjalan jika sebelumnya berhasil. PostgreSQL harus aktif, database harus tersedia, dan user koneksi harus boleh membuat tabel/schema yang dibutuhkan. Setup tidak mereset data.
 
 ### prepare-local.mjs
 
-1. Mengimpor `config/env.js` supaya `process.env.DATABASE_URL` tersedia.
-2. Memastikan URL diawali `file:`. URL PostgreSQL tidak diproses oleh setup lokal ini.
-3. Menghapus awalan `file:` dengan `slice(5)`. Contoh `file:./dev.db` menjadi `./dev.db`.
-4. Menghitung path absolut di folder `prisma`. Karena direktori kerja adalah root repo backend, contoh tadi menuju `prisma/dev.db`.
-5. Membuat folder penampung jika belum ada.
-6. Jika file database belum ada, membuka file baru dengan mode `wx` lalu langsung menutupnya. File database yang sudah ada tidak dikosongkan.
+File ini memuat konfigurasi lalu memeriksa DATABASE_URL melalui `new URL()`. Protokol harus `postgresql:` atau `postgres:`, host terisi, dan nama database tersedia pada pathname. URL yang tidak benar dihentikan sebelum migrasi. Script tidak membuat file database dan tidak mencetak password.
 
-File ini hanya memastikan **file database** tersedia. Pembuatan **tabel database** dilakukan oleh perintah Prisma sesudahnya. Jalankan melalui script npm yang disediakan agar direktori kerjanya sesuai.
+### Generate dan migrasi
 
-### Prisma generate dan db push
+`schema.prisma` mendeskripsikan model, kolom, relasi, index, serta provider PostgreSQL. `prisma generate` menghasilkan Client yang dipakai src/db/prisma.js. Runtime tidak membaca ulang schema untuk setiap request.
 
-`schema.prisma` mendeskripsikan model, kolom, relasi, index, dan provider database. `prisma generate` menghasilkan paket `@prisma/client` yang kemudian diimpor `db/prisma.js`. Runtime tidak menafsirkan ulang isi schema setiap kali request masuk.
+`prisma migrate deploy` menerapkan riwayat SQL yang belum dijalankan pada database tujuan. Lokal, tes, dan produksi menggunakan migrasi yang sama di prisma/migrations. Untuk membuat migrasi baru saat model berubah, gunakan `npm.cmd run db:migrate -- --name nama_perubahan` di lingkungan development. Jangan mengedit migrasi lama yang sudah diterapkan.
 
-`prisma db push` menyamakan struktur tabel SQLite lokal dengan schema. Perintah ini ditujukan untuk setup/pengembangan lokal; jika model diubah, perhatikan pesan Prisma tentang dampaknya terhadap data.
-
-Untuk PostgreSQL deploy, proyek memakai `schema.postgresql.prisma` dan `prisma migrate deploy` melalui `db:deploy`. Riwayat SQL di `prisma/migrations/` adalah perubahan database yang dilacak. Penjelasan model ditaruh di kedua schema; SQL migrasi yang sudah ada dipertahankan sebagai riwayat, bukan diedit untuk menambahkan dokumentasi.
+Build juga memakai `prisma generate`; tidak ada pergantian provider atau generate khusus PostgreSQL lain. Build tidak otomatis menjalankan migrasi/seed pada database produksi.
 
 ### seed.js
 
@@ -94,10 +90,9 @@ Import ES modules menyelesaikan pemuatan dependency sebelum badan modul pemanggi
 
 | Nilai                   | Dibaca/dipakai oleh                                   | Makna                                                                                 |
 | ----------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `DATABASE_URL`          | Prisma melalui environment; prepare-local untuk lokal | Lokasi SQLite atau koneksi PostgreSQL. Tidak dikirim ke frontend.                     |
+| `DATABASE_URL`          | Prisma melalui environment; prepare-local untuk lokal | Connection string PostgreSQL lokal/hosting. Tidak dikirim ke frontend.                |
 | `PORT`                  | `config/env.js` → `index.js`                          | Port server HTTP lokal; default 3001.                                                 |
 | `APP_ORIGIN`            | `config/env.js` → `middleware/security.js`            | Alamat frontend yang boleh mengirim perubahan data, misalnya `http://localhost:5173`. |
-| `TEACHER_INVITE_CODE`   | `config/env.js` → `auth.service.js`                   | Kode untuk pendaftaran guru. Kosong berarti pendaftaran guru ditutup.                 |
 | `SEED_DEMO`             | `prisma/seed.js`                                      | Menentukan apakah akun demo dibuat saat seed.                                         |
 | `NODE_ENV` dan `VERCEL` | `config/env.js`, Prisma client, app, dan seed         | Membedakan perilaku pengembangan/produksi; lihat kondisi di masing-masing file.       |
 
@@ -159,7 +154,7 @@ Awalan `/api` dipasang `app.js`. `routes/index.js` menambahkan `/auth`, `/studen
 | -------------------------- | ------------------------------------ | ----------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `GET /api/health`          | Publik                               | Tidak ada body          | Handler langsung di `routes/index.js`       | 200 `{ ok: true }`; tujuan route ini memeriksa respons HTTP, bukan kelengkapan tabel. |
 | `GET /api/state`           | Publik, isi sesuai session           | Tidak ada body          | `state.service.js`: `getApplicationState()` | 200 `{ user, db, revision, schoolRevision }`.                                         |
-| `POST /api/auth/register`  | Pengunjung; guru memerlukan undangan | `registration`          | `registerUser()` → `createSession()`        | 201, cookie session dan profil publik.                                                |
+| `POST /api/auth/register`  | Pengunjung dengan peran siswa | `registration`          | `registerUser()` → `createSession()`        | 201, cookie session dan profil publik.                                                |
 | `POST /api/auth/login`     | Pengunjung                           | `authInput`             | `loginUser()` → `createSession()`           | 200, cookie session dan profil publik.                                                |
 | `POST /api/auth/logout`    | Session opsional                     | Tidak ada body          | `deleteSession()`                           | 200 `{ ok: true }` dan penghapusan cookie.                                            |
 | `PUT /api/student`         | Siswa login                          | `studentUpdate`         | `updateStudent()`                           | 200 `{ revision: versiBaru }`.                                                        |
@@ -177,8 +172,8 @@ Awalan `/api` dipasang `app.js`. `routes/index.js` menambahkan `/auth`, `/studen
 auth.routes.js: POST /register
   → registration.parse(req.body)
   → auth.service.js: registerUser(input)
-      guru: periksa kode undangan + nama sekolah
-      siswa: cari Classroom + pastikan open=true
+      tolak peran selain siswa; guru/admin dibuat lewat POST /admin/users
+      siswa: pastikan sekolah aktif, cari Classroom + pastikan open=true
       → password.js: hashPassword(password)
       → student.schema.js: emptyStudent()
       → prisma.user.create()
@@ -189,7 +184,7 @@ auth.routes.js: POST /register
       → res.status(201).json({ user: ... })
 ```
 
-Schema memeriksa bentuk input, misalnya email, panjang password, peran, dan `consent=true`. Service memeriksa aturan yang membutuhkan konfigurasi atau database, seperti kode undangan dan kelas terbuka. Persetujuan divalidasi ketika daftar; proyek belum menyimpan riwayat audit persetujuan sebagai tabel sendiri.
+Schema memeriksa bentuk input, misalnya email, panjang password, peran, dan `consent=true`. Service memeriksa aturan yang membutuhkan database, seperti sekolah aktif dan kelas terbuka. Persetujuan divalidasi ketika daftar dan dicatat di ConsentRecord memakai waktu server dan versi persetujuan. Guru dan admin tidak dapat didaftarkan melalui route publik. Role selain siswa ditolak validasi dengan 400; service juga memiliki guard 403 jika dipanggil langsung. Akun guru/admin dibuat melalui `POST /admin/users` dengan session admin aktif; akun siswa juga dapat dibuat oleh admin bila diperlukan. Kode undangan lama tidak lagi dibaca.
 
 `hashPassword()` menghasilkan `salt:hash` dengan scrypt. Salt acak membuat password sama pada akun berbeda menghasilkan hash yang berbeda. Hasil fungsi disimpan sebagai `User.passwordHash`; password asli tidak dimasukkan ke record User.
 
@@ -271,9 +266,9 @@ Ketiga revisi terpisah. Mengirim pesan baru tidak menaikkan revisi data belajar.
 
 ### Pembaruan sekolah
 
-`schoolUpdate` memeriksa kelas, tips, tindak lanjut, lampiran, dan pengingat guru. `updateSchool()` memakai `prisma.$transaction(async tx => ...)`: memperbarui SchoolState dengan pemeriksaan versi, lalu melakukan upsert kelas. Jika salah satu operasi gagal, perubahan dalam transaksi dibatalkan.
+`schoolUpdate` memeriksa kelas, tips, tindak lanjut, dan pengingat guru. `updateSchool()` memakai `prisma.$transaction(async tx => ...)`: memperbarui SchoolState dengan pemeriksaan versi, lalu melakukan upsert kelas. Jika salah satu operasi gagal, perubahan dalam transaksi dibatalkan. Lampiran tidak lagi ditulis oleh guru; `guideAttachments` opsional dari frontend lama hanya diterima jika identik dengan data server, selain itu 403.
 
-Nama field API `guideAttachments` dipetakan ke kolom `attachments`; `guruReminders` dipetakan ke `reminders`. Keduanya bukan tabel tambahan. Daftar kelas dalam input dipakai untuk membuat/memperbarui, bukan menghapus kelas yang tidak tercantum.
+Nama field API admin `guideAttachments` dipetakan ke kolom `attachments` melalui `materials.service.js`; `guruReminders` dari API guru dipetakan ke `reminders`. Keduanya bukan tabel tambahan. `GET/PUT /admin/materials/:schoolId` memakai `adminOnly`, schema `materials.schema.js`, kunci sekolah dan revisi SchoolState; hanya field lampiran yang diperbarui dan audit `materials.update` dicatat tanpa isi lampiran. Daftar kelas dalam input guru dipakai untuk membuat/memperbarui, bukan menghapus kelas yang tidak tercantum.
 
 ### Penghapusan data siswa
 
@@ -322,14 +317,14 @@ erDiagram
   User ||--o{ Message : mengirim
 ```
 
-Relasi di diagram adalah foreign key nyata. `Classroom` dan `SchoolState` juga memiliki tabel, tetapi tidak memiliki relasi foreign key ke User pada desain sederhana ini. `User.cls` berisi nama kelas yang dicocokkan di level aplikasi. `User.school` adalah teks profil, bukan key untuk banyak sekolah. Satu instalasi dipakai oleh satu sekolah/kelompok tugas.
+Diagram inti di atas hanya menunjukkan hubungan User, Session dan Message. Pada schema terbaru, Classroom, SchoolState dan User juga terhubung ke School melalui schoolId. Nama kelas unik dalam sekolah. User.cls dicocokkan pada level aplikasi, sedangkan User.school hanya teks profil legacy. Batas akses adalah relasi schoolId, bukan teks profil. Resource baru dan model lengkap dijelaskan pada backend-tahap-pdf.md.
 
 | Model         | Peran                                                       | Pembaca/penulis utama                                   |
 | ------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
 | `User`        | Akun, hash password, data belajar, dan revisinya            | Auth, student, account, dan state service.              |
 | `Session`     | Hash token login, pemilik, dan kedaluwarsa                  | Session service; account service mencabut session lain. |
 | `Classroom`   | Nama kelas dan status pendaftaran                           | Seed, auth service, school service, state service.      |
-| `SchoolState` | Satu record `school` untuk konten bersama                   | Seed, school service, state service.                    |
+| `SchoolState` | Satu record per sekolah untuk konten bersama                   | Seed, school service, state service.                    |
 | `Message`     | Konsultasi siswa, salinan refleksi, balasan/status terakhir | Message service, state service, reset data siswa.       |
 
 Field `User.sessions` dan `User.messages` pada schema adalah field relasi Prisma. Foreign key fisiknya berada pada `Session.userId` dan `Message.studentId`. `onDelete: Cascade` berarti penghapusan record User ikut menghapus record terkait; endpoint reset data belajar saat ini tidak menghapus User.
@@ -392,7 +387,7 @@ Route: schema.parse() gagal / Service: throw httpError(...) / Query Prisma gagal
 | ------ | ---------------------------------------------------------------------------------------------------------------- |
 | 400    | Field tidak sesuai schema, kelas pendaftaran tidak tersedia.                                                     |
 | 401    | Login gagal atau endpoint memerlukan session yang tidak tersedia.                                                |
-| 403    | Origin salah, peran salah, atau undangan guru tidak cocok.                                                       |
+| 403    | Origin salah atau akses tidak sesuai peran.                                                       |
 | 404    | Alamat API tidak memiliki handler yang sesuai.                                                                   |
 | 409    | Email unik bentrok, revisi lama, atau ID pesan dipakai untuk pesan berbeda.                                      |
 | 413    | Body melebihi batas 1 MB dari parser JSON pada `app.js`.                                                         |
@@ -404,15 +399,15 @@ Route: schema.parse() gagal / Service: throw httpError(...) / Query Prisma gagal
 
 ## 13. Alur pengujian
 
-[tests/api.test.js](../tests/api.test.js) melakukan pengujian integrasi: middleware, route, service, dan SQLite benar-benar dijalankan, bukan diganti fungsi palsu.
+[tests/api.test.js](../tests/api.test.js) melakukan pengujian integrasi: middleware, route, service, dan PostgreSQL benar-benar dijalankan, bukan diganti fungsi palsu.
 
 1. Menetapkan environment tes sebelum mengimpor modul backend, supaya env/client tidak terlanjur memakai database lokal pengguna.
-2. Membuat file database khusus tes di `.tools/`, dengan nama berdasarkan process ID.
-3. Menjalankan Prisma CLI untuk membuat tabel, lalu mengisi kelas dan record sekolah minimum.
+2. Helper scripts/lib/test-schema.mjs membuat schema acak tts_test_PID_RANDOM pada TEST_DATABASE_URL, atau DATABASE_URL jika variabel khusus tes tidak diisi.
+3. Menerapkan migrasi pada schema tes, mengarahkan DATABASE_URL proses ke schema tersebut, lalu mengisi kelas dan record sekolah minimum.
 4. Mengimpor `app.js`, membuka port acak, lalu mengirim request melalui helper `call()`.
 5. Menyimpan cookie terpisah untuk setiap nama klien, sehingga akun siswa A, siswa B, dan guru tidak berbagi session.
 6. Memeriksa status/body, pemisahan data, berbagi, konsultasi, konflik revisi, penghapusan, dan login/logout.
-7. Menghentikan server, menutup Prisma, dan menghapus hanya file database tes beserta file pendampingnya.
+7. Menghentikan server, menutup Prisma, lalu menghapus hanya schema acak yang dibuat helper. Schema public dan tabel aplikasi tidak di-reset.
 
 Jalankan dari root repo backend:
 
@@ -420,26 +415,34 @@ Jalankan dari root repo backend:
 npm.cmd test
 ```
 
-Untuk pengujian browser, jalankan `npm.cmd run generate` lalu `npm.cmd run dev:e2e` di repo backend. Script ini memakai database tes sementara. Pada terminal lain jalankan `npm.cmd run test:ui` di repo frontend. Repo frontend hanya berkomunikasi melalui HTTP, tidak mengimpor file dari backend.
+Untuk pengujian browser, jalankan `npm.cmd run generate` lalu `npm.cmd run dev:e2e` di repo backend. Script ini memakai schema PostgreSQL tes sementara. Pada terminal lain jalankan `npm.cmd run test:ui` di repo frontend. Repo frontend hanya berkomunikasi melalui HTTP, tidak mengimpor file dari backend.
+
+### Helper schema tes
+
+Kata schema memiliki dua arti di sini: `schema.prisma` adalah satu file definisi model aplikasi; schema PostgreSQL seperti `public` atau `tts_test_*` adalah ruang nama penampung tabel di dalam database. Tes memakai file model/migrasi yang sama, tetapi menaruh tabelnya pada ruang nama PostgreSQL yang berbeda.
+
+[scripts/lib/test-schema.mjs](../scripts/lib/test-schema.mjs) membaca URL koneksi, membentuk nama schema acak dari PID/random, menjalankan CREATE SCHEMA, lalu menerapkan migrasi dengan URL yang menunjuk schema itu. Helper mengembalikan databaseUrl dan cleanup(). Validasi nama tts_test_* dan penanda created membatasi DROP SCHEMA CASCADE hanya pada schema milik pemanggilan tersebut. Proses yang dihentikan paksa dapat meninggalkan schema tes; data aplikasi tetap berada pada schema awalnya.
+
+Isi TEST_DATABASE_URL jika ingin memakai database PostgreSQL terpisah khusus tes. Jika tidak diisi, schema tes berada dalam database development yang sama. User koneksi tes perlu izin CREATE SCHEMA; proses tes ditolak saat NODE_ENV=production.
 
 ## 14. Ringkasan seluruh script backend
 
 JSON tidak mendukung komentar, jadi penjelasan setiap script pada `package.json` disimpan di sini.
 
-| Script backend        | Alur                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `dev`                 | `node --watch src/index.js`: menjalankan server lokal dan restart saat berkas yang dipantau berubah. |
-| `build`               | Membuat Prisma Client PostgreSQL untuk deployment backend Vercel; tidak menjalankan migrasi.         |
-| `dev:e2e`             | Membuat SQLite tes sementara dan menjalankan API untuk tes browser frontend.                         |
-| `format`              | Merapikan kode/dokumentasi repo backend dengan Prettier.                                             |
-| `start`               | `node src/index.js`: menjalankan server tanpa mode watch.                                            |
-| `generate`            | Membuat Prisma Client dari schema SQLite lokal.                                                      |
-| `generate:postgresql` | Membuat Prisma Client dari schema PostgreSQL.                                                        |
-| `db:setup`            | `prepare-local.mjs` → generate → db push → seed.                                                     |
-| `db:deploy`           | Menjalankan migrasi PostgreSQL yang belum diterapkan pada database tujuan.                           |
-| `db:seed`             | Menjalankan seed pada database yang sedang dikonfigurasi; Client harus sesuai provider.              |
-| `db:studio`           | Membuka antarmuka Prisma untuk melihat/mengelola database lokal yang dipilih.                        |
-| `test`                | Menjalankan file `tests/*.test.js` dengan test runner Node.js.                                       |
+| Script backend | Alur                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `dev`          | `node --watch src/index.js`: menjalankan server lokal dan restart saat berkas yang dipantau berubah. |
+| `build`        | Membuat Prisma Client PostgreSQL untuk deployment backend Vercel; tidak menjalankan migrasi.         |
+| `dev:e2e`      | Membuat schema PostgreSQL tes terisolasi dan menjalankan API untuk tes browser frontend.             |
+| `format`       | Merapikan kode/dokumentasi repo backend dengan Prettier.                                             |
+| `start`        | `node src/index.js`: menjalankan server tanpa mode watch.                                            |
+| `generate`     | Membuat Prisma Client PostgreSQL dari schema.prisma yang sama untuk semua lingkungan.                |
+| `db:setup`     | `prepare-local.mjs` → generate → migrate deploy → seed.                                              |
+| `db:migrate`   | Membuat/menerapkan migrasi baru pada development; gunakan argumen --name.                            |
+| `db:deploy`    | Menjalankan migrasi PostgreSQL yang belum diterapkan pada database tujuan.                           |
+| `db:seed`      | Menjalankan seed pada database yang sedang dikonfigurasi; Client harus sesuai provider.              |
+| `db:studio`    | Membuka antarmuka Prisma untuk melihat/mengelola database lokal yang dipilih.                        |
+| `test`         | Menjalankan file `tests/*.test.js` dengan test runner Node.js.                                       |
 
 `migrations/migration_lock.toml` menandai provider riwayat migrasi sebagai PostgreSQL. `migrations/.../migration.sql` berisi pembuatan tabel, index, dan foreign key. Keduanya bagian dari pengelolaan struktur database, bukan file yang dipanggil route pada setiap request.
 
@@ -447,7 +450,7 @@ JSON tidak mendukung komentar, jadi penjelasan setiap script pada `package.json`
 
 | Yang ingin dicari                                | Mulai dari                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| Kenapa file database belum tersedia?             | `scripts/prepare-local.mjs`, `DATABASE_URL`, lalu urutan script `db:setup`.                   |
+| Kenapa koneksi/database PostgreSQL gagal?        | `scripts/prepare-local.mjs`, DATABASE_URL, server PostgreSQL, dan keberadaan database tujuan. |
 | Kenapa server tidak membuka port?                | `src/index.js`, konfigurasi `PORT`, dan keluaran terminal.                                    |
 | URL ini masuk ke file mana?                      | `app.js` → `routes/index.js` → route domain.                                                  |
 | Kenapa request ditolak 401/403?                  | `middleware/security.js`, `middleware/session.js`, lalu middleware pada endpoint.             |

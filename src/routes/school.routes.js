@@ -11,8 +11,9 @@ import { schoolUpdate } from '../validations/school.schema.js';
 import { updateSchool } from '../services/school.service.js';
 const router = Router();
 // PUT /api/school → login + peran guru → validasi data sekolah → transaksi updateSchool().
-// Body berisi revision, classes, content, follow, guideAttachments, dan guruReminders.
+// Body berisi revision, classes, content, follow, dan guruReminders.
+// guideAttachments dari frontend lama hanya diterima bila identik; guru tidak boleh mengubahnya.
 router.put('/', signedIn, teacherOnly, async (req, res) => {
-  res.json(await updateSchool(schoolUpdate.parse(req.body)));
+  res.json(await updateSchool(req.user, schoolUpdate.parse(req.body)));
 });
 export default router;

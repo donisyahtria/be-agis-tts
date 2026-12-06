@@ -6,7 +6,8 @@
  * Panduan urutan baca: docs/alur-backend.md (dari root repo ini).
  */
 import { z } from 'zod';
-import { revision, short, id, text, safeUrl, reminder } from './common.schema.js';
+import { revision, short, id, text, reminder } from './common.schema.js';
+import { guideAttachments } from './materials.schema.js';
 // Seluruh payload pembaruan sekolah dikirim bersama revision SchoolState.
 const schoolUpdate = z.object({
   revision,
@@ -38,25 +39,14 @@ const schoolUpdate = z.object({
       z.object({
         id,
         text: text.min(1),
+        sourceKey: z.string().max(250).optional(),
         done: z.boolean(),
       }),
     )
     .max(500),
-  // Key 0–8 menunjuk sembilan topik panduan. Lampiran disimpan sebagai metadata dan tautan, bukan file upload.
-  guideAttachments: z.record(
-    z.string().regex(/^[0-8]$/),
-    z
-      .array(
-        z.object({
-          id,
-          type: z.enum(['video', 'file', 'note']),
-          title: short.min(1),
-          url: safeUrl,
-          note: text,
-        }),
-      )
-      .max(50),
-  ),
+  // Kompatibilitas frontend lama: salinan identik boleh dikirim, perubahan ditolak service.
+  // Frontend baru tidak mengirim field ini; lampiran hanya ditulis melalui endpoint admin.
+  guideAttachments: guideAttachments.optional(),
   guruReminders: z.array(reminder).max(300),
 });
 export { schoolUpdate };

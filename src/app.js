@@ -28,6 +28,7 @@ app.use('/api', apiSecurity, attachSession, apiRoutes);
 app.use('/api', (req, res) =>
   res.status(404).json({
     error: 'API tidak ditemukan.',
+    messageEn: 'API endpoint not found.',
   }),
 );
 // Error dari parser, middleware, validasi, atau service berakhir di sini; urutannya harus setelah route.

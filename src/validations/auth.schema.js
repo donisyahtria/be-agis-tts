@@ -7,23 +7,25 @@
  */
 import { z } from 'zod';
 import { short } from './common.schema.js';
-// Schema login: normalisasi email ke huruf kecil, batasi panjang password, dan hanya izinkan dua peran.
+// Login mengenali tiga peran. Hanya siswa boleh mendaftar publik; guru/admin dibuat lewat pengelolaan pengguna oleh admin.
 const authInput = z.object({
   email: z
     .email()
     .max(200)
     .transform((s) => s.toLowerCase()),
   password: z.string().min(6).max(128),
-  role: z.enum(['siswa', 'guru']),
+  role: z.enum(['siswa', 'guru', 'admin']),
 });
 // extend() memakai seluruh aturan login lalu menambah kebutuhan pendaftaran.
-// Kode undangan dan status kelas diperiksa service karena perlu konfigurasi atau database.
+// Status sekolah dan kelas diperiksa service karena membutuhkan database.
 const registration = authInput.extend({
+  role: z.literal('siswa'),
+  schoolId: z.string().max(100).default('school-default'),
+  consentVersion: z.string().min(1).max(100).default('legacy-registration'),
   name: short.min(2),
   cls: short.default(''),
   school: short.default(''),
-  inviteCode: z.string().max(200).default(''),
-  // Pendaftaran harus mengirim true. Nilai persetujuan ini divalidasi tetapi belum memiliki tabel audit persetujuan.
+  // Pendaftaran harus mengirim true; service mencatat waktu server dan versi pada ConsentRecord.
   consent: z.literal(true),
 });
 export { authInput, registration };

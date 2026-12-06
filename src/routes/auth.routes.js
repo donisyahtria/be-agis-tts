@@ -35,6 +35,7 @@ async function respondWithSession(user, res, status = 200) {
 }
 // POST /api/auth/register → validasi body → buat User → buat Session/cookie → respons 201.
 // parse() melempar ZodError jika input tidak valid; Express meneruskannya ke error-handler.js.
+// Pendaftaran ini hanya untuk siswa. Guru/admin dibuat melalui /api/admin/users oleh admin.
 router.post('/register', async (req, res) => {
   const user = await registerUser(registration.parse(req.body));
   await respondWithSession(user, res, 201);

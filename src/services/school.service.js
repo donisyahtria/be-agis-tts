@@ -1,60 +1,67 @@
-/**
- * TUJUAN: Menyimpan konten sekolah dan kelas sebagai satu transaksi.
- * DIPANGGIL DARI: PUT /api/school dari school.routes.js setelah akses guru dan skema input diperiksa.
- * TERHUBUNG KE: Prisma model SchoolState/Classroom; revision mencegah pembaruan lama menimpa data yang lebih baru.
- *
- * Panduan urutan baca: docs/alur-backend.md (dari root repo ini).
- */
+/** PUT sekolah: transaksi terkunci, revisi JSON, kelas dengan identitas sekolah, sumber kutipan ditentukan server. */
 import { prisma } from '../db/prisma.js';
+import { isDeepStrictEqual } from 'node:util';
 import { httpError } from '../utils/errors.js';
-/**
- * Simpan record sekolah dan upsert kelas dalam satu transaksi database.
- * @param {object} input - Payload hasil schoolUpdate.parse() dari route guru.
- * @returns {Promise<{revision: number}>} Revisi SchoolState setelah perubahan berhasil.
- * Jika revisi tidak cocok, transaksi melempar 409 sebelum perubahan kelas dilanjutkan.
- */
-export async function updateSchool(input) {
-  // tx adalah client transaksi. Semua query melalui tx di bawah ini ikut dibatalkan jika salah satu gagal.
-  await prisma.$transaction(async (tx) => {
-    const result = await tx.schoolState.updateMany({
-      where: {
-        // Aplikasi ini memakai satu record bersama untuk satu sekolah/instalasi.
-        id: 'school',
-        revision: input.revision,
-      },
+import { lockSchool, requireSchool, audit, assertRevision } from '../utils/domain.js';
+import { schoolShared } from './sharing.service.js';
+export function updateSchool(user, input) {
+  return prisma.$transaction(async (tx) => {
+    const schoolId = requireSchool(user);
+    await lockSchool(tx, schoolId);
+    const school = await tx.schoolState.findUnique({ where: { schoolId } });
+    assertRevision(school.revision, input.revision);
+    if (
+      input.guideAttachments !== undefined &&
+      !isDeepStrictEqual(input.guideAttachments, school.attachments)
+    )
+      throw httpError(403, 'Lampiran materi hanya dapat dikelola admin.');
+    const entries = await schoolShared(tx, schoolId);
+    const follow = input.follow.map((f) => {
+      const old = school.follow.find((o) => o.id === f.id);
+      if (old?.sourceKey && old.sourceKey !== f.sourceKey)
+        throw httpError(400, 'Sumber tindak lanjut tidak boleh diganti.');
+      if (f.sourceKey) {
+        const source = entries.find((e) => e.id === f.sourceKey);
+        // ID publik dapat berganti setelah reset password; relasi sumber internal tetap dipertahankan.
+        if (!source && old?.sourceUserIds)
+          return {
+            ...f,
+            sourceUserIds: old.sourceUserIds,
+            ...(old.sourceRef ? { sourceRef: old.sourceRef } : {}),
+          };
+        if (!source) throw httpError(409, 'Sumber tidak lagi dibagikan. Perbarui data.');
+        return {
+          ...f,
+          sourceUserIds: source.sourceUserIds,
+          ...(source.sourceRef ? { sourceRef: source.sourceRef } : {}),
+        };
+      }
+      const matches = entries.filter((e) => f.text === 'Tindak lanjut: ' + e.text.slice(0, 150));
+      return {
+        ...f,
+        ...(old?.sourceUserIds
+          ? { sourceUserIds: old.sourceUserIds }
+          : matches.length
+            ? { sourceUserIds: [...new Set(matches.flatMap((e) => e.sourceUserIds))] }
+            : {}),
+      };
+    });
+    await tx.schoolState.update({
+      where: { schoolId },
       data: {
         content: input.content,
-        follow: input.follow,
-        // Nama field API guideAttachments dipetakan ke kolom attachments; bukan dua salinan data.
-        attachments: input.guideAttachments,
+        follow,
         reminders: input.guruReminders,
-        revision: {
-          increment: 1,
-        },
+        revision: { increment: 1 },
       },
     });
-    if (!result.count)
-      throw httpError(
-        409,
-        'Data sekolah berubah di tab atau perangkat lain. Muat ulang sebelum mengedit lagi.',
-      );
-    // Kelas yang sudah ada dipertahankan agar akun siswa tetap memiliki rujukan nama kelasnya.
-    // upsert memperbarui kelas yang ada atau membuat kelas baru. Daftar input tidak menghapus kelas lain.
-    for (const classroom of input.classes)
+    for (const c of input.classes)
       await tx.classroom.upsert({
-        where: {
-          name: classroom.n,
-        },
-        update: {
-          open: classroom.open,
-        },
-        create: {
-          name: classroom.n,
-          open: classroom.open,
-        },
+        where: { schoolId_name: { schoolId, name: c.n } },
+        create: { schoolId, name: c.n, open: c.open },
+        update: { open: c.open },
       });
+    await audit(tx, user, 'school-content.update', 'SchoolState', school.id);
+    return { revision: input.revision + 1 };
   });
-  return {
-    revision: input.revision + 1,
-  };
 }

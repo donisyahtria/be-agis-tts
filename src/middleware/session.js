@@ -47,3 +47,7 @@ export function teacherOnly(req, res, next) {
 export function studentOnly(req, res, next) {
   next(req.user?.role === 'siswa' ? undefined : httpError(403, 'Fitur ini hanya untuk siswa.'));
 }
+/** Admin adalah peran tersendiri; guru tidak memperoleh akses administrasi lintas sekolah. */
+export function adminOnly(req, res, next) {
+  next(req.user?.role === 'admin' ? undefined : httpError(403, 'Fitur ini hanya untuk admin.'));
+}

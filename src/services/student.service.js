@@ -7,6 +7,8 @@
  */
 import { prisma } from '../db/prisma.js';
 import { httpError } from '../utils/errors.js';
+import { audit, lockSchool } from '../utils/domain.js';
+import { removeFollowCopies } from './sharing.service.js';
 import { emptyStudent } from '../validations/student.schema.js';
 /**
  * Simpan seluruh data belajar milik siswa jika revision masih sama.
@@ -15,25 +17,21 @@ import { emptyStudent } from '../validations/student.schema.js';
  * @returns {Promise<{revision: number}>} Versi baru yang disimpan frontend untuk perubahan berikutnya.
  */
 export async function updateStudent(userId, input) {
-  // updateMany memungkinkan kondisi id DAN revision. count=0 berarti data tak lagi berada pada versi yang dikirim.
-  const result = await prisma.user.updateMany({
-    where: {
-      id: userId,
-      revision: input.revision,
-    },
-    data: {
-      data: input.data,
-      revision: {
-        increment: 1,
-      },
-    },
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    await lockSchool(tx, user.schoolId);
+    const removed = (user.data.notes || [])
+      .filter((n) => n.share && !input.data.notes.some((x) => x.id === n.id && x.share))
+      .map((n) => `${userId}-${n.id}`);
+    if (user.data.refl?.share && !input.data.refl?.share) removed.push(`${userId}-reflection`);
+    if (removed.length) await removeFollowCopies(tx, user, removed);
+    const result = await tx.user.updateMany({
+      where: { id: userId, revision: input.revision },
+      data: { data: input.data, revision: { increment: 1 } },
+    });
+    if (!result.count)
+      throw httpError(409, 'Data berubah di perangkat lain. Perbarui data sebelum mengedit.');
   });
-  // Kembalikan 409 agar browser meminta data terbaru, bukan menimpa perubahan dari tab/perangkat lain.
-  if (!result.count)
-    throw httpError(
-      409,
-      'Data berubah di tab atau perangkat lain. Salin perubahanmu lalu muat ulang.',
-    );
   return {
     revision: input.revision + 1,
   };
@@ -43,23 +41,36 @@ export async function updateStudent(userId, input) {
  * Akun User serta session tetap ada; revision dinaikkan supaya tab lama tidak menulis diam-diam.
  */
 export async function clearStudentData(userId) {
-  // Kedua operasi satu transaksi: pesan hilang dan data belajar kosong bersama, atau keduanya dibatalkan.
-  await prisma.$transaction([
-    prisma.message.deleteMany({
-      where: {
-        studentId: userId,
-      },
-    }),
-    prisma.user.update({
-      where: {
-        id: userId,
-      },
-      data: {
-        data: emptyStudent(),
-        revision: {
-          increment: 1,
-        },
-      },
-    }),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    await lockSchool(tx, user.schoolId);
+    await removeFollowCopies(tx, user);
+    for (const model of [
+      'message',
+      'questionnaireResponse',
+      'dailyGoal',
+      'dailyEvaluation',
+      'scheduleBlock',
+    ])
+      await tx[model].deleteMany({
+        where: { [model === 'message' ? 'studentId' : 'userId']: userId },
+      });
+    await tx.appointment.deleteMany({ where: { studentId: userId } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { data: emptyStudent(), revision: { increment: 1 } },
+    });
+    await tx.consentRecord.create({
+      data: { userId, purpose: 'learning-data.deleted', allowed: false, version: '2026-12-03' },
+    });
+    await audit(
+      tx,
+      user,
+      'student-data.delete',
+      'User',
+      userId,
+      user.schoolId,
+      'Data belajar dan konsultasi dihapus; akun dan audit metadata dipertahankan.',
+    );
+  });
 }

@@ -6,6 +6,7 @@
  * Panduan urutan baca: docs/alur-backend.md (dari root repo ini).
  */
 import { prisma } from '../db/prisma.js';
+import { audit, lockSchool } from '../utils/domain.js';
 import { hashPassword } from '../utils/password.js';
 /**
  * Perbarui profil guru sendiri dan password opsional.
@@ -15,30 +16,19 @@ import { hashPassword } from '../utils/password.js';
  * @returns {Promise<object>} User hasil update; account.routes.js menyaringnya dengan publicUser().
  */
 export async function updateAccount(userId, sessionHash, input) {
-  const user = await prisma.user.update({
-    where: {
-      id: userId,
-    },
-    data: {
-      name: input.name,
-      school: input.school,
-      // Tambahkan passwordHash ke objek update hanya bila password baru diisi.
-      ...(input.password
-        ? {
-            passwordHash: await hashPassword(input.password),
-          }
-        : {}),
-    },
-  });
-  // Pertahankan session aktif yang dikenali middleware; cabut session akun ini pada perangkat lainnya.
-  if (input.password)
-    await prisma.session.deleteMany({
-      where: {
-        userId,
-        tokenHash: {
-          not: sessionHash,
-        },
-      },
+  const passwordHash = input.password ? await hashPassword(input.password) : undefined;
+  return prisma.$transaction(async (tx) => {
+    const previous = await tx.user.findUnique({ where: { id: userId } });
+    await lockSchool(tx, previous.schoolId);
+    // Keanggotaan sekolah hanya diubah admin; nilai school legacy tidak memindahkan akses data.
+    const user = await tx.user.update({
+      where: { id: userId },
+      include: { schoolRecord: true },
+      data: { name: input.name, ...(passwordHash ? { passwordHash } : {}) },
     });
-  return user;
+    if (passwordHash)
+      await tx.session.deleteMany({ where: { userId, tokenHash: { not: sessionHash } } });
+    await audit(tx, user, 'account.update', 'User', user.id);
+    return user;
+  });
 }

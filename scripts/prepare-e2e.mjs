@@ -1,54 +1,54 @@
 /**
- * TUJUAN: Menjalankan backend khusus tes browser dengan SQLite sementara.
+ * TUJUAN: Menjalankan backend khusus tes browser dengan schema PostgreSQL sementara.
  * DIPANGGIL DARI: npm run dev:e2e, di repo backend. Jalankan tes UI di repo frontend pada terminal lain.
  * TERHUBUNG KE: Prisma CLI membuat tabel, seed.js mengisi kelas, src/index.js melayani request.
- * Database pengguna dan .env tidak ditimpa. Proses tes memakai kode undangan e2e-test-only.
+ * Database pengguna dan .env tidak ditimpa. Admin tes membuat guru melalui API pengelolaan pengguna.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { resolve, dirname, join } from 'node:path';
-import { createRequire } from 'node:module';
+import { createTestSchema } from './lib/test-schema.mjs';
 
-// Nama berdasarkan PID menghindari pengosongan file tes milik proses lain.
-const databasePath = resolve(`.tools/e2e-${process.pid}.db`);
-mkdirSync(dirname(databasePath), { recursive: true });
-writeFileSync(databasePath, '', { flag: 'wx' });
+// Schema unik mencegah tes menghapus/mengubah tabel public milik aplikasi.
+const testSchema = await createTestSchema();
+console.log(`Schema PostgreSQL tes: ${testSchema.name}`);
 const env = {
   ...process.env,
-  DATABASE_URL: `file:${databasePath.replaceAll('\\', '/')}`,
-  APP_ORIGIN: 'http://localhost:5173',
-  TEACHER_INVITE_CODE: 'e2e-test-only',
+  DATABASE_URL: testSchema.databaseUrl,
+  APP_ORIGIN: `http://localhost:${process.env.E2E_FRONTEND_PORT || 5173}`,
   SEED_DEMO: 'false',
   NODE_ENV: 'test',
-  PORT: '3001',
-};
-const prismaCli = join(
-  dirname(createRequire(import.meta.url).resolve('prisma/package.json')),
-  'build/index.js',
-);
-const cleanup = () => {
-  for (const suffix of ['', '-journal', '-wal', '-shm'])
-    rmSync(databasePath + suffix, { force: true });
+  ADMIN_EMAIL: 'admin-e2e@example.com',
+  ADMIN_PASSWORD: 'e2e-admin-only-123',
+  ADMIN_NAME: 'Admin E2E',
+  PORT: process.env.E2E_BACKEND_PORT || '3001',
 };
 try {
-  // Client SQLite harus dihasilkan lewat npm run generate sebelum menjalankan tes ini.
-  execFileSync(process.execPath, [prismaCli, 'db', 'push', '--skip-generate'], {
-    env,
-    stdio: 'inherit',
-  });
+  // createTestSchema sudah menerapkan migrasi. Isi kelas/tips pada schema itu sebelum membuka server.
   execFileSync(process.execPath, ['prisma/seed.js'], { env, stdio: 'inherit' });
+  execFileSync(process.execPath, ['scripts/create-admin.mjs'], { env, stdio: 'inherit' });
 } catch (error) {
-  cleanup();
+  await testSchema.cleanup();
   throw error;
 }
 const child = spawn(process.execPath, ['src/index.js'], { env, stdio: 'inherit' });
 process.on('SIGINT', () => child.kill());
 process.on('SIGTERM', () => child.kill());
+// Terminal otomatis Windows dapat memakai "stop" agar child berhenti dan cleanup tetap sempat dijalankan.
+process.stdin.on('data', (data) => {
+  if (data.toString().trim() === 'stop') child.kill();
+});
 child.on('error', (error) => {
-  cleanup();
-  throw error;
+  console.error('Server tes gagal dijalankan:', error.message);
+  finish(1);
 });
-child.on('exit', (code) => {
-  cleanup();
-  process.exitCode = code || 0;
-});
+child.on('exit', (code) => finish(code || 0));
+let finishing;
+/** Bersihkan schema sekali setelah proses API selesai, lalu izinkan proses script keluar. */
+function finish(code) {
+  process.stdin.pause();
+  finishing ||= testSchema.cleanup().catch(() => {
+    console.error('Schema tes belum berhasil dibersihkan.');
+    process.exitCode = 1;
+  });
+  process.exitCode = code;
+  return finishing;
+}

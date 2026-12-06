@@ -21,7 +21,7 @@ router.post('/', signedIn, studentOnly, async (req, res) => {
 // PATCH /api/messages/:id: guru memperbarui reply/status dengan revision yang sedang dilihat.
 // req.params.id berasal dari URL; validasi replyInput memeriksa body, bukan parameter URL.
 router.patch('/:id', signedIn, teacherOnly, async (req, res) => {
-  await updateMessage(req.params.id, replyInput.parse(req.body));
+  await updateMessage(req.user, req.params.id, replyInput.parse(req.body));
   res.json({
     ok: true,
   });

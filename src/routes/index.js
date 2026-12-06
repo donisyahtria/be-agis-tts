@@ -12,6 +12,7 @@ import studentRoutes from './student.routes.js';
 import schoolRoutes from './school.routes.js';
 import messageRoutes from './message.routes.js';
 import accountRoutes from './account.routes.js';
+import extendedRoutes from './extended.routes.js';
 import { getApplicationState } from '../services/state.service.js';
 const router = Router();
 // GET /api/health: tanda bahwa aplikasi HTTP merespons; endpoint ini tidak menguji koneksi database.
@@ -33,11 +34,13 @@ router.use(
     legacyHeaders: false,
     message: {
       error: 'Terlalu banyak percobaan. Coba lagi dalam 15 menit.',
+      messageEn: 'Too many attempts. Please try again in 15 minutes.',
     },
   }),
   authRoutes,
 );
 // Router berikut mendapat awalan sesuai domain; pemeriksaan peran dilakukan di masing-masing router.
+router.use(extendedRoutes);
 router.use('/student', studentRoutes);
 router.use('/school', schoolRoutes);
 router.use('/messages', messageRoutes);

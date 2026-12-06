@@ -1,115 +1,274 @@
-// PETA DATABASE TIME TO STUDY
-// Dibaca oleh Prisma CLI: generate membentuk @prisma/client; db push/migrate membuat tabel.
-// Runtime memakai Client tersebut melalui src/db/prisma.js, lalu dipanggil service.
-// Kedua berkas schema memakai model yang sama. Provider sqlite untuk lokal; postgresql untuk deploy.
-// Panduan model, relasi, dan contoh JSON: docs/alur-backend.md.
-
-// Tentukan generator kode yang dipakai import { PrismaClient } dari @prisma/client.
+// Prisma PostgreSQL: schema tunggal untuk lokal, tes terisolasi, dan produksi.
+// Alur: route → validasi → service → model ini; rincian di docs/backend-tahap-pdf.md.
 generator client {
   provider = "prisma-client-js"
 }
 
-// DATABASE_URL disediakan backend/.env atau environment hosting. File schema tidak menyimpan password koneksi.
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-/// Akun siswa/guru. Dipakai auth.service untuk login, state.service untuk data tampilan,
-/// student.service untuk data belajar, dan account.service untuk profil guru.
-/// User mempunyai banyak Session dan Message melalui relasi di bawah.
-model User {
-  /// Primary key akun berupa cuid; berbeda dari email login. Service mengambil ID ini dari session.
-  id           String    @id @default(cuid())
-  email        String    @unique
+/// Batas akses data. Semua akun non-admin wajib berada pada sekolah aktif.
+model School {
+  id           String                  @id @default(cuid())
   name         String
-  /// Hasil salt:scrypt dari utils/password.js. Password asli tidak disimpan di kolom ini.
-  passwordHash String
-  /// Nilai aplikasi: siswa atau guru. Zod dan middleware membatasi nilainya; tipe kolom tetap String.
-  role         String
-  /// Nama kelas siswa, misalnya X-1. Ini teks biasa, bukan foreign key Prisma ke Classroom.
-  cls          String    @default("")
-  /// Teks profil sekolah. Ini bukan schoolId untuk isolasi banyak sekolah; instalasi memakai satu sekolah.
-  school       String    @default("")
-  /// JSON rencana, tugas, catatan, refleksi, kebiasaan, dan fokus. Bentuknya dijaga student.schema.js.
-  /// Pesan konsultasi tidak disimpan dalam JSON ini; gunakan model Message.
-  data         Json
-  /// Versi User.data. student.service hanya menyimpan jika versi kiriman sama, lalu menaikkannya.
-  revision     Int       @default(0)
-  createdAt    DateTime  @default(now())
-  /// Field relasi untuk membaca session milik akun. Foreign key fisiknya ada pada Session.userId.
-  sessions     Session[]
-  /// Pesan yang dikirim siswa ini. Foreign key fisiknya ada pada Message.studentId.
+  code         String                  @unique
+  address      String                  @default("")
+  timezone     String                  @default("Asia/Jakarta")
+  active       Boolean                 @default(true)
+  createdAt    DateTime                @default(now())
+  users        User[]
+  classes      Classroom[]
+  state        SchoolState?
   messages     Message[]
+  questions    Question[]
+  sets         QuestionSet[]
+  versions     QuestionnaireVersion[]
+  responses    QuestionnaireResponse[]
+  appointments Appointment[]
+  audit        AuditLog[]
 }
 
-/// Bukti login yang dibuat session.service.js dan dibaca middleware/session.js pada request berikutnya.
-/// Banyak session dapat menunjuk User yang sama, misalnya satu per perangkat/browser.
+/// Identitas dan data lama tetap dipertahankan. SchoolId adalah relasi, school hanya teks profil lama.
+model User {
+  id                  String                  @id @default(cuid())
+  email               String                  @unique
+  name                String
+  passwordHash        String
+  role                String
+  active              Boolean                 @default(true)
+  cls                 String                  @default("")
+  school              String                  @default("")
+  schoolId            String?                 @default("school-default")
+  nip                 String                  @default("")
+  data                Json
+  revision            Int                     @default(0)
+  createdAt           DateTime                @default(now())
+  schoolRecord        School?                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  sessions            Session[]
+  messages            Message[]
+  responses           QuestionnaireResponse[]
+  goals               DailyGoal[]
+  evaluations         DailyEvaluation[]
+  blocks              ScheduleBlock[]
+  consents            ConsentRecord[]
+  studentAppointments Appointment[]           @relation("StudentAppointments")
+  teacherAppointments Appointment[]           @relation("TeacherAppointments")
+  audit               AuditLog[]
+
+  @@index([schoolId, role, active])
+}
+
+/// Token cookie asli tidak disimpan: primary key berupa SHA-256 token.
 model Session {
-  /// SHA-256 dari token cookie. Token asli hanya dikirim ke browser melalui cookie HttpOnly.
   tokenHash String   @id
-  /// Menghubungkan session dengan User.id agar middleware bisa mengisi req.user.
   userId    String
-  /// Batas tujuh hari. Service memeriksa tanggal ini; database tidak otomatis menghapus record pada jam ini.
   expiresAt DateTime
-  /// onDelete: Cascade menghapus session jika akun User dihapus. Reset data belajar tidak menghapus akun.
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Index membantu pencarian session berdasarkan pemilik, misalnya saat mengganti password.
   @@index([userId])
-  // Index mendukung pembersihan session kedaluwarsa oleh createSession().
   @@index([expiresAt])
 }
 
-/// Kelas yang dapat dipilih saat daftar. auth.service memeriksa open; school.service membuat/memperbaruinya.
-/// Nama kelas dicocokkan dengan User.cls pada level aplikasi, tanpa relasi foreign key.
+/// Nama kelas boleh sama pada dua sekolah; identitas unik adalah pasangan schoolId/name.
 model Classroom {
-  /// Nama kelas sekaligus primary key; dipakai upsert agar kelas lama diperbarui dan kelas baru dibuat.
-  name String  @id
-  /// false menutup pendaftaran baru pada kelas ini, bukan menonaktifkan akun yang sudah terdaftar.
-  open Boolean @default(true)
+  schoolId String  @default("school-default")
+  name     String
+  open     Boolean @default(true)
+  school   School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@id([schoolId, name])
 }
 
-// Data bersama sekolah dikelola akun guru yang diundang pada instalasi ini.
-// Satu instalasi untuk satu sekolah. Data bersama dikelola guru BK.
-/// Satu record ber-ID school: tips, tindak lanjut, lampiran panduan, dan pengingat milik guru.
-/// school.service memperbarui record ini; state.service memilih bagian yang boleh dilihat setiap peran.
+/// Konten bersama hanya untuk guru sekolah tersebut. Revisi menjaga antrean simpan frontend lama.
 model SchoolState {
-  /// Identitas singleton yang dipakai seed.js dan school/state service; bukan ID sekolah dinamis.
   id          String @id @default("school")
-  /// Daftar tips { id, t: judul, b: isi, pub: terbit }. Siswa/pengunjung hanya menerima pub=true.
+  schoolId    String @unique @default("school-default")
   content     Json
-  /// Daftar tindak lanjut guru { id, text, done }.
   follow      Json
-  /// Metadata/URL per topik 0–8. API menamainya guideAttachments; tidak menyimpan file biner.
   attachments Json
-  /// Pengingat guru; API menamainya guruReminders. Pengingat pribadi siswa ada di User.data.
   reminders   Json
-  /// Versi data sekolah; terpisah dari revision User dan Message.
   revision    Int    @default(0)
+  school      School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 }
 
-/// Konsultasi siswa dan satu balasan/status terkini dari guru; bukan tabel percakapan multi-balasan.
-/// message.service menulisnya, state.service menyusun inbox guru dan outbox siswa.
+/// Konsultasi siswa dan satu balasan terkini. Pilihan lampiran ikut identitas payload retry.
 model Message {
-  /// ID string dari frontend untuk mengenali retry; tidak memakai default cuid seperti User.id.
-  id         String   @id
-  /// Pemilik pesan berasal dari req.user.id, bukan ID siswa yang dipilih dalam request body.
+  id              String   @id
+  studentId       String
+  schoolId        String   @default("school-default")
+  topic           String
+  text            String
+  sharedText      String   @default("")
+  shareReflection Boolean  @default(false)
+  reply           String   @default("")
+  status          String   @default("Baru")
+  revision        Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+  student         User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  school          School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, createdAt])
+  @@index([schoolId, createdAt, status])
+}
+
+/// Bank pertanyaan sekolah; versi instrumen lengkap disimpan terpisah, bukan menafsir ulang jawaban lama.
+model Question {
+  id       String  @id @default(cuid())
+  schoolId String
+  kind     String
+  textId   String
+  textEn   String
+  order    Int
+  version  Int     @default(1)
+  active   Boolean @default(true)
+  school   School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, kind])
+}
+
+model QuestionSet {
+  id       String @id @default(cuid())
+  schoolId String
+  kind     String
+  version  Int    @default(1)
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, kind])
+}
+
+model QuestionnaireVersion {
+  id         String   @id @default(cuid())
+  schoolId   String
+  kind       String
+  version    Int
+  definition Json
+  createdAt  DateTime @default(now())
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, kind, version])
+}
+
+/// Jawaban menyimpan snapshot teks/ID pertanyaan; share dan allowAggregate adalah dua izin berbeda.
+model QuestionnaireResponse {
+  id             String   @id @default(cuid())
+  userId         String
+  schoolId       String
+  classroom      String
+  kind           String
+  version        Int
+  revision       Int      @default(1)
+  answers        Json
+  share          Boolean  @default(false)
+  allowAggregate Boolean  @default(false)
+  updatedAt      DateTime @default(now()) @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school         School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, kind])
+  @@index([schoolId, classroom, kind, updatedAt])
+}
+
+/// Resource belajar baru dipisahkan dari User.data untuk mencegah field dibuang schema JSON lama.
+model DailyGoal {
+  id       String  @id @default(cuid())
+  userId   String
+  date     String
+  text     String
+  done     Boolean @default(false)
+  revision Int     @default(0)
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+model DailyEvaluation {
+  id       String @id @default(cuid())
+  userId   String
+  date     String
+  worked   String
+  obstacle String @default("")
+  next     String
+  revision Int    @default(1)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
+
+model ScheduleBlock {
+  id       String @id @default(cuid())
+  userId   String
+  day      Int
+  start    String
+  end      String
+  activity String
+  text     String
+  revision Int    @default(0)
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, day])
+}
+
+/// Riwayat izin: timestamp dihasilkan server saat tindakan, tidak merekayasa waktu persetujuan akun lama.
+model ConsentRecord {
+  id         String   @id @default(cuid())
+  userId     String
+  purpose    String
+  allowed    Boolean
+  version    String
+  recordedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, recordedAt])
+}
+
+/// Janji bersama memiliki kedua peserta, zona sekolah, status, dan revision; berbeda dari pengingat manual.
+model Appointment {
+  id         String   @id @default(cuid())
+  schoolId   String
   studentId  String
+  teacherId  String
   topic      String
-  text       String
-  /// Salinan refleksi yang sengaja dilampirkan saat mengirim. Berbeda dari izin berbagi refleksi utama saat ini.
-  sharedText String   @default("")
-  /// Balasan guru saat ini; pembaruan mengganti kolom ini, tidak membuat riwayat balasan baru.
-  reply      String   @default("")
-  /// Status yang diperbolehkan replyInput: Baru, Diproses, atau Selesai.
-  status     String   @default("Baru")
-  /// Versi pesan yang diperiksa saat guru mengubah balasan/status.
+  date       String
+  time       String
+  meetingUrl String   @default("")
+  status     String   @default("pending")
   revision   Int      @default(0)
   createdAt  DateTime @default(now())
-  /// Relasi ke akun pengirim. Penghapusan User ikut menghapus Message; reset belajar menghapusnya secara eksplisit.
-  student    User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  updatedAt  DateTime @default(now()) @updatedAt
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student    User     @relation("StudentAppointments", fields: [studentId], references: [id], onDelete: Restrict)
+  teacher    User     @relation("TeacherAppointments", fields: [teacherId], references: [id], onDelete: Restrict)
 
-  // Mendukung pengambilan riwayat pesan seorang siswa dengan urutan waktu.
-  @@index([studentId, createdAt])
+  @@index([schoolId, date, time])
+  @@index([studentId])
+  @@index([teacherId])
+}
+
+/// Audit hanya metadata aman: tidak menyimpan password, jawaban pribadi, atau isi pesan.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorName  String
+  schoolId   String?
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  school     School?  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, createdAt])
+  @@index([createdAt])
+}
+
+model ProductCheck {
+  id        String   @id
+  status    String
+  note      String
+  checkedAt DateTime @default(now())
+  actorId   String
 }

@@ -1,17 +1,22 @@
 /**
  * TUJUAN: Mengisi kelas dan tips awal setelah tabel tersedia.
- * DIPANGGIL DARI: Script db:seed; db:setup menjalankannya setelah prisma db push.
+ * DIPANGGIL DARI: Script db:seed; db:setup menjalankannya setelah prisma migrate deploy.
  * TERHUBUNG KE: db/prisma.js menulis data; password.js dan emptyStudent() hanya diperlukan untuk akun demo opsional.
  *
  * Panduan urutan baca: docs/alur-backend.md (dari root repo ini).
  */
 import { prisma } from '../src/db/prisma.js';
 import { hashPassword } from '../src/utils/password.js';
+import { ensureQuestions } from '../src/services/question-setup.js';
 import { emptyStudent } from '../src/validations/student.schema.js';
 
 // Tahap 1: buat kelas awal bila belum ada. update:{} menjaga pengaturan kelas yang sudah diubah guru.
 for (const name of ['X-1', 'XI-2', 'XII-1']) {
-  await prisma.classroom.upsert({ where: { name }, update: {}, create: { name } });
+  await prisma.classroom.upsert({
+    where: { schoolId_name: { schoolId: 'school-default', name } },
+    update: {},
+    create: { name },
+  });
 }
 // Tahap 2: buat record sekolah dan tips awal bila belum ada. Seed ulang tidak mengosongkan konten yang sudah tersimpan.
 await prisma.schoolState.upsert({
@@ -42,6 +47,10 @@ await prisma.schoolState.upsert({
     attachments: {},
     reminders: [],
   },
+});
+await prisma.$transaction(async (tx) => {
+  await tx.$queryRaw`SELECT id FROM "School" WHERE id='school-default' FOR UPDATE`;
+  await ensureQuestions(tx, 'school-default');
 });
 // Tahap 3 opsional: hanya flag ini yang memicu pembuatan akun demo; bagian kelas/tips selalu dijalankan.
 if (process.env.SEED_DEMO === 'true') {

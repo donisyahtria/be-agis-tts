@@ -1,6 +1,8 @@
 # Deploy repo backend ke Vercel + Neon
 
-Repo ini hanya melayani API dan database. Frontend memiliki repository serta proyek Vercel sendiri. SQLite lokal digunakan saat pengembangan; function produksi memakai PostgreSQL Neon.
+> Pembaruan 4 Desember 2026: tersedia validasi produksi dan bootstrap admin tiga peran. Panduan di bawah menyiapkan konfigurasi; belum menjadi bukti deployment cloud pada akun pemilik.
+
+Repo ini hanya melayani API dan database. Frontend memiliki repository serta proyek Vercel sendiri. Lokal, pengujian, dan produksi memakai PostgreSQL dengan satu file prisma/schema.prisma. Neon dapat digunakan untuk database produksi.
 
 ## 1. Siapkan database
 
@@ -17,16 +19,14 @@ Jalankan dari root repo backend, dengan server lokal dihentikan agar Prisma Clie
 npm.cmd ci
 $env:DATABASE_URL="postgresql://USER:PASSWORD@DIRECT_HOST/DB?sslmode=require"
 npm.cmd run db:deploy
-npm.cmd run generate:postgresql
+npm.cmd run generate
 $env:SEED_DEMO="false"
 npm.cmd run db:seed
 Remove-Item Env:DATABASE_URL
 Remove-Item Env:SEED_DEMO
-# Kembalikan Client agar cocok dengan SQLite lokal sebelum dev/tes:
-npm.cmd run generate
 ```
 
-Ganti placeholder pada komputermu; jangan commit URL berisi password. Environment terminal menimpa nilai .env hanya selama nilainya masih dipasang. Langkah ini membuat tabel/data awal pada Neon, bukan memindahkan akun atau data dari dev.db. Seed memakai upsert sehingga kelas/konten yang sudah ada tidak ditimpa.
+Ganti placeholder pada komputermu; jangan commit URL berisi password. Environment terminal menimpa nilai .env hanya selama nilainya masih dipasang. Langkah ini membuat tabel/data awal pada Neon; data PostgreSQL lokal tidak dipindah otomatis. Seed memakai upsert sehingga kelas/konten yang sudah ada tidak ditimpa.
 
 ## 2. Import repo backend di Vercel
 
@@ -48,10 +48,9 @@ Environment Production proyek backend:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | DATABASE_URL        | Connection string pooled Neon dengan SSL. Untuk Prisma 6, dapat ditambah `connection_limit=1`; pakai `&` jika URL sudah memiliki `?`. |
 | APP_ORIGIN          | URL frontend final, misalnya `https://time-to-study-frontend.vercel.app`, tanpa slash terakhir.                                       |
-| TEACHER_INVITE_CODE | Kode undangan guru pilihan pengelola. Kosong menutup pendaftaran guru.                                                                |
 | SEED_DEMO           | `false`                                                                                                                               |
 
-Build tidak menjalankan migrasi/seed otomatis. Jangan isi DATABASE_URL dengan `file:./dev.db` di produksi. Vercel mengatur environment produksi sehingga cookie Secure aktif. Rahasia tidak masuk ke repo frontend atau variabel VITE_*.
+Build tidak menjalankan migrasi/seed otomatis. DATABASE_URL selalu berisi koneksi PostgreSQL. Vercel mengatur environment produksi sehingga cookie Secure aktif. Rahasia tidak masuk ke repo frontend atau variabel VITE_*.
 
 ## 3. Hubungkan frontend
 
@@ -69,10 +68,32 @@ Proxy menjaga browser tetap same-origin pada domain frontend, meskipun FE/BE dis
 
 ## 4. Uji alur nyata
 
-Daftar siswa dan guru dari frontend → simpan tugas lalu reload → siswa mengirim pesan → guru mengambil data dan membalas → siswa mengambil data lagi. Sesudah guru yang diperlukan mendaftar, TEACHER_INVITE_CODE bisa dikosongkan lalu backend diredeploy untuk menutup pendaftaran guru.
+Admin membuat akun guru melalui menu Pengguna → siswa mendaftar sendiri pada sekolah aktif dan kelas terbuka → guru masuk → siswa menyimpan tugas lalu reload → siswa mengirim pesan → guru mengambil data dan membalas → siswa mengambil data lagi. Pendaftaran publik guru/admin ditolak, termasuk jika request membawa kode undangan lama.
 
 Deployment cloud belum diverifikasi sampai diuji pada akun hosting/database tujuan. Kode dan konfigurasi lokal tidak dapat memastikan koneksi/kuota/environment milik akunmu. [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) dan [perubahan environment](https://vercel.com/docs/environment-variables/managing-environment-variables) menjadi rujukan pengaturan platform.
 
 ## Kembali ke pengembangan lokal
 
-Hapus override DATABASE_URL terminal jika masih ada; gunakan .env SQLite lokal lalu `npm run generate`. Jika perlu setup tabel/data awal, `npm run db:setup`. Jangan menjalankan generate Client lain sementara API lokal masih memakainya pada Windows.
+Hapus override DATABASE_URL terminal jika masih ada, sehingga koneksi kembali ke PostgreSQL lokal pada .env. Tidak perlu mengganti provider atau schema. Jika database lokal belum tersedia, buat melalui pgAdmin/SQL terlebih dahulu, lalu `npm run db:setup`. Untuk perubahan model baru gunakan `npm run db:migrate -- --name nama_perubahan` pada development. Hentikan API saat menjalankan generate di Windows agar file Client tidak terkunci.
+
+## Persiapan produksi yang memisahkan koneksi lokal
+
+Salin `.env.production.example` menjadi `.env.production`, lalu isi koneksi pooled/direct dari **database tujuan yang sama**, origin HTTPS frontend final dan akun admin produksi pilihanmu. File `.env.production` diabaikan Git; `.env` lokal tetap digunakan server lokal. Jangan menyalin password admin lokal sebagai password produksi.
+
+```powershell
+Copy-Item .env.production.example .env.production
+# Isi file tersebut melalui editor, lalu:
+npm.cmd run production:check
+# Setelah target database sudah ditinjau dan konfigurasi benar:
+npm.cmd run production:prepare -- --apply
+```
+
+Default script hanya memvalidasi isian, tanpa koneksi/mutasi database. `--apply` menjalankan migrasi, seed dan bootstrap admin dengan koneksi **direct** serta `SEED_DEMO=false`; password/koneksi tidak dicetak. Guard menolak target lokal, placeholder, origin salah, SSL tidak disetel dan direct URL pooler. Guard ini memeriksa konfigurasi, bukan membuktikan koneksi atau kuota cloud. Admin yang sudah ada tidak direset password-nya oleh bootstrap.
+
+Jalankan `npm.cmd ci`/`npm.cmd run generate` dahulu agar Client sesuai schema. Pada Windows hentikan server yang memakai Client ketika perlu generate. Script tidak memindahkan data lokal ke cloud dan tidak menghapus database produksi. Migrasi/seed bukan bagian dari setiap request server.
+
+Di Vercel runtime cukup isi DATABASE_URL pooled, APP_ORIGIN, SEED_DEMO=false. Akun guru dibuat oleh admin, tanpa variabel kode undangan. DIRECT_DATABASE_URL dan password bootstrap admin dipakai terminal persiapan, tidak perlu dipublikasikan ke frontend atau dibundel sebagai variabel VITE_*.
+
+Setelah backend/frontend dideploy, jalankan pemeriksa URL pada repo frontend dan uji tiga peran lewat HTTPS: admin membuat sekolah/guru, guru membuat kelas, siswa masuk/menyimpan data, pesan/balasan, janji, laporan, logout dan penolakan akses. Health 200 saja tidak membuktikan database maupun cookie bekerja.
+
+Rujukan konfigurasi: [Vercel Express](https://vercel.com/docs/frameworks/backend/express), [environment pada route](https://vercel.com/docs/project-configuration/vercel-json#using-environment-variables-in-routes), dan [koneksi Prisma–Neon](https://neon.com/docs/guides/prisma). Contoh Neon terkini membahas Prisma 7; repo ini tetap Prisma 6, sehingga memakai override DATABASE_URL pada proses migrasi, bukan menyalin konfigurasi versi lain.

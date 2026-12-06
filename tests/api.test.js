@@ -1,5 +1,5 @@
 /**
- * TUJUAN: Uji integrasi yang menjalankan aplikasi Express dan database SQLite khusus tes.
+ * TUJUAN: Uji integrasi yang menjalankan Express dan schema PostgreSQL terisolasi khusus tes.
  * DIPANGGIL DARI: npm.cmd test dari root repo backend.
  * TERHUBUNG KE: Prisma CLI membuat tabel tes; src/app.js menerima request sungguhan melalui fetch tanpa menjalankan index.js.
  *
@@ -7,25 +7,15 @@
  */
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { resolve, dirname, join } from 'node:path';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createTestSchema } from '../scripts/lib/test-schema.mjs';
 
-// Buat database tes terpisah dengan nama berdasarkan PID. DATABASE_URL ditetapkan sebelum modul backend di-import.
-mkdirSync('.tools', { recursive: true });
-const databasePath = resolve(`.tools/test-${process.pid}.db`);
-process.env.DATABASE_URL = `file:${databasePath.replaceAll('\\', '/')}`;
+// DATABASE_URL schema tes ditetapkan pada before() sebelum modul aplikasi diimpor.
 process.env.APP_ORIGIN = 'http://localhost:5173';
 process.env.TEACHER_INVITE_CODE = 'test-invitation-only';
 process.env.SEED_DEMO = 'false';
-let prisma, server, base;
+let prisma, server, base, testSchema;
 // Setiap nama klien memiliki cookie sendiri untuk mensimulasikan browser/akun yang terpisah.
 const clients = {};
-const prismaCli = join(
-  dirname(createRequire(import.meta.url).resolve('prisma/package.json')),
-  'build/index.js',
-);
 /**
  * Kirim request sebagai satu klien uji dan simpan cookie Set-Cookie untuk request berikutnya.
  * @returns {Promise<object>} Status, body JSON, dan cookie untuk diperiksa dengan assert.
@@ -53,14 +43,23 @@ const account = (role, name) => ({
   school: 'Sekolah Uji',
   consent: true,
 });
-// Sebelum semua tes: buat tabel, isi data minimum, lalu buka app pada port acak yang tersedia.
+// Sebelum semua tes: buat schema terpisah/migrasi, isi data minimum, lalu buka app pada port acak.
 before(async () => {
-  writeFileSync(databasePath, '', { flag: 'wx' });
-  execFileSync(process.execPath, [prismaCli, 'db', 'push', '--skip-generate'], {
-    env: process.env,
-    stdio: 'pipe',
-  });
+  testSchema = await createTestSchema();
+  process.env.DATABASE_URL = testSchema.databaseUrl;
   ({ prisma } = await import('../src/db/prisma.js'));
+  const { hashPassword } = await import('../src/utils/password.js');
+  // Bootstrap hanya untuk fixture; akun guru di bawah dibuat melalui endpoint admin sungguhan.
+  await prisma.user.create({
+    data: {
+      name: 'Admin uji',
+      email: 'admin@example.com',
+      role: 'admin',
+      schoolId: null,
+      passwordHash: await hashPassword('study12345'),
+      data: {},
+    },
+  });
   await prisma.classroom.create({ data: { name: 'X-1' } });
   await prisma.schoolState.create({
     data: { content: [], follow: [], attachments: {}, reminders: [] },
@@ -71,12 +70,11 @@ before(async () => {
   });
   base = `http://127.0.0.1:${server.address().port}`;
 });
-// Sesudah tes: hentikan server, tutup Prisma, dan hapus hanya file database tes beserta file pendampingnya.
+// Sesudah tes: hentikan server, tutup Client, lalu hapus schema tes. Tabel aplikasi tidak di-reset.
 after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
   if (prisma) await prisma.$disconnect();
-  for (const suffix of ['', '-journal', '-wal', '-shm'])
-    rmSync(databasePath + suffix, { force: true });
+  if (testSchema) await testSchema.cleanup();
 });
 
 // Skenario utama melintasi route, middleware, service, dan database sungguhan: daftar → simpan → konsultasi → hapus/logout.
@@ -87,17 +85,65 @@ test('akun, privasi, konsultasi lintas akun, konflik data, dan pencabutan berbag
   assert.equal((await call('guest', '/student', 'PUT', {})).status, 401);
   assert.equal(
     (await call('teacher', '/auth/register', 'POST', account('guru', 'Teacher'))).status,
-    403,
+    400,
   );
-  const teacher = await call('teacher', '/auth/register', 'POST', {
+  const beforeCounts = await Promise.all([
+    prisma.user.count(),
+    prisma.session.count(),
+    prisma.consentRecord.count(),
+    prisma.auditLog.count(),
+  ]);
+  // Kode undangan lama tetap tidak boleh membuka pendaftaran guru, meskipun env masih terisi.
+  const forbiddenTeacher = await call('teacher', '/auth/register', 'POST', {
     ...account('guru', 'Teacher'),
     inviteCode: process.env.TEACHER_INVITE_CODE,
   });
-  assert.equal(teacher.status, 201);
+  assert.equal(forbiddenTeacher.status, 400);
+  assert.equal(forbiddenTeacher.cookie, null);
+  assert.deepEqual(
+    await Promise.all([
+      prisma.user.count(),
+      prisma.session.count(),
+      prisma.consentRecord.count(),
+      prisma.auditLog.count(),
+    ]),
+    beforeCounts,
+  );
+  assert.equal(
+    (await call('guest', '/admin/users', 'POST', account('guru', 'Teacher'))).status,
+    401,
+  );
+  assert.equal(
+    (
+      await call('admin', '/auth/login', 'POST', {
+        role: 'admin',
+        email: 'admin@example.com',
+        password: 'study12345',
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call('admin', '/admin/users', 'POST', {
+        ...account('guru', 'Teacher'),
+        schoolId: 'school-default',
+        nip: 'NIP-TEST',
+      })
+    ).status,
+    201,
+  );
+  const teacher = await call('teacher', '/auth/login', 'POST', {
+    role: 'guru',
+    email: 'teacher@example.com',
+    password: 'study12345',
+  });
+  assert.equal(teacher.status, 200);
   assert.match(teacher.cookie, /HttpOnly/i);
   assert.match(teacher.cookie, /SameSite=Strict/i);
   assert.equal((await call('a', '/auth/register', 'POST', account('siswa', 'Alice'))).status, 201);
   assert.equal((await call('b', '/auth/register', 'POST', account('siswa', 'Budi'))).status, 201);
+  assert.equal((await call('a', '/admin/users', 'POST', account('guru', 'Forged'))).status, 403);
   const state = (await call('a', '/state')).body;
   const privateData = state.db.students['alice@example.com'];
   privateData.goal = 'PRIVATE GOAL NEVER SHARED';
@@ -194,6 +240,9 @@ test('permintaan lintas origin dan pendaftaran ke kelas tertutup ditolak', async
     headers: { origin: 'https://wrong.example.com' },
   });
   assert.equal(response.status, 403);
-  await prisma.classroom.update({ where: { name: 'X-1' }, data: { open: false } });
+  await prisma.classroom.update({
+    where: { schoolId_name: { schoolId: 'school-default', name: 'X-1' } },
+    data: { open: false },
+  });
   assert.equal((await call('c', '/auth/register', 'POST', account('siswa', 'Citra'))).status, 400);
 });
