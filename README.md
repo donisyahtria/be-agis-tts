@@ -25,7 +25,11 @@ npm.cmd run dev
 
 API berjalan di http://127.0.0.1:3001; pemeriksaan HTTP di `/api/health`. Jalankan frontend dari repo/terminal terpisah pada localhost:5173. APP_ORIGIN backend harus menunjuk origin frontend, bukan alamat API backend.
 
-## Deploy Vercel + Neon
+## Deploy Railway + Neon
+
+Untuk frontend yang sudah online di Vercel, ikuti [panduan Railway + Neon](docs/deploy-railway.md). Railway menjalankan `npm start` dengan `NODE_ENV=production` dan `PORT` otomatis; server produksi mendengarkan pada `0.0.0.0`. Tabel, seed dan admin awal disiapkan dari terminal lokal dengan `production:prepare -- --apply` ke Neon sebelum layanan digunakan.
+
+## Alternatif deploy backend Vercel + Neon
 
 Lihat [panduan deploy backend](docs/deploy.md). Root Directory `./`, Framework `Other`, Build Command `npm run build`, Output Directory `public`. Adapter `api/index.js` mengekspor `src/app.js`; vercel.json merutekan `/api/*` ke function tersebut.
 
