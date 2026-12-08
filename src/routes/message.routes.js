@@ -10,7 +10,7 @@ import { signedIn, studentOnly, teacherOnly } from '../middleware/session.js';
 import { messageInput, replyInput } from '../validations/message.schema.js';
 import { sendMessage, updateMessage } from '../services/message.service.js';
 const router = Router();
-// POST /api/messages: siswa mengirim id, topic, text, dan pilihan berbagi refleksi.
+// POST /api/messages: siswa mengirim tujuan guru BK, id, topic, text, dan pilihan berbagi refleksi.
 // Pesan baru mendapat 201; pengulangan pesan yang sama mendapat 200 agar retry tidak menggandakan data.
 router.post('/', signedIn, studentOnly, async (req, res) => {
   const result = await sendMessage(req.user, messageInput.parse(req.body));

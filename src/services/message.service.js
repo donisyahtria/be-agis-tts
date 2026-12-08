@@ -6,16 +6,30 @@ export function sendMessage(user, input) {
   return prisma.$transaction(async (tx) => {
     const schoolId = requireSchool(user);
     await lockSchool(tx, schoolId);
+    const recipientId = input.recipientId || null;
     const existing = await tx.message.findUnique({ where: { id: input.id } });
     if (existing) {
       if (
         existing.studentId !== user.id ||
+        existing.recipientId !== recipientId ||
         existing.topic !== input.topic ||
         existing.text !== input.text ||
         existing.shareReflection !== input.shareReflection
       )
         throw httpError(409, 'ID pesan telah digunakan untuk payload berbeda. Buat kiriman baru.');
       return { created: false };
+    }
+    if (recipientId) {
+      const recipient = await tx.user.findFirst({
+        where: {
+          id: recipientId,
+          schoolId,
+          role: 'guru',
+          active: true,
+        },
+        select: { id: true },
+      });
+      if (!recipient) throw httpError(400, 'Guru BK tidak tersedia di sekolahmu.');
     }
     const response = await tx.questionnaireResponse.findUnique({
       where: { userId_kind: { userId: user.id, kind: 'reflection' } },
@@ -30,6 +44,7 @@ export function sendMessage(user, input) {
       data: {
         id: input.id,
         studentId: user.id,
+        recipientId,
         schoolId,
         topic: input.topic,
         text: input.text,
@@ -53,7 +68,12 @@ export async function updateMessage(user, messageId, input) {
   await prisma.$transaction(async (tx) => {
     await lockSchool(tx, requireSchool(user));
     const result = await tx.message.updateMany({
-      where: { id: messageId, schoolId: user.schoolId, revision: input.revision },
+      where: {
+        id: messageId,
+        schoolId: user.schoolId,
+        OR: [{ recipientId: null }, { recipientId: user.id }],
+        revision: input.revision,
+      },
       data: { reply: input.reply, status: input.status, revision: { increment: 1 } },
     });
     if (!result.count)

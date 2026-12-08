@@ -67,9 +67,12 @@ export async function getApplicationState(user) {
         _count: true,
       }),
       prisma.message.findMany({
-        where: { schoolId },
+        where: { schoolId, OR: [{ recipientId: null }, { recipientId: user.id }] },
         orderBy: { createdAt: 'desc' },
-        include: { student: { select: { name: true, cls: true } } },
+        include: {
+          student: { select: { name: true, cls: true } },
+          recipient: { select: { name: true } },
+        },
       }),
       schoolShared(prisma, schoolId),
     ]);
@@ -78,6 +81,7 @@ export async function getApplicationState(user) {
       id: m.id,
       from: `${m.student.name} (${m.student.cls})`,
       topic: m.topic,
+      recipientName: m.recipient?.name || '',
       text: m.text,
       status: m.status,
       reply: m.reply,
@@ -85,16 +89,29 @@ export async function getApplicationState(user) {
     }));
     db.shared = publicEntries(shared);
   } else if (user?.role === 'siswa') {
-    const [messages, responses] = await Promise.all([
+    const [messages, responses, counselors] = await Promise.all([
       prisma.message.findMany({
         where: { schoolId, studentId: user.id },
         orderBy: { createdAt: 'desc' },
+        include: { recipient: { select: { name: true } } },
       }),
       prisma.questionnaireResponse.findMany({ where: { userId: user.id, kind: 'reflection' } }),
+      prisma.user.findMany({
+        where: { schoolId, role: 'guru', active: true },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
     ]);
+    db.gurus = counselors;
     db.students[user.email] = {
       ...user.data,
-      outbox: messages.map((m) => ({ id: m.id, topic: m.topic, text: m.text, reply: m.reply })),
+      outbox: messages.map((m) => ({
+        id: m.id,
+        topic: m.topic,
+        recipientName: m.recipient?.name || '',
+        text: m.text,
+        reply: m.reply,
+      })),
     };
     db.shared = publicEntries(sharedEntries([{ ...user, responses }]));
   }

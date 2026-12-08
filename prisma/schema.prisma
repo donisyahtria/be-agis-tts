@@ -48,6 +48,7 @@ model User {
   schoolRecord        School?                 @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   sessions            Session[]
   messages            Message[]
+  receivedMessages    Message[]               @relation("MessageRecipient")
   responses           QuestionnaireResponse[]
   goals               DailyGoal[]
   evaluations         DailyEvaluation[]
@@ -97,6 +98,7 @@ model SchoolState {
 model Message {
   id              String   @id
   studentId       String
+  recipientId     String?
   schoolId        String   @default("school-default")
   topic           String
   text            String
@@ -108,10 +110,12 @@ model Message {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @default(now()) @updatedAt
   student         User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recipient       User?    @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
   school          School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
   @@index([studentId, createdAt])
   @@index([schoolId, createdAt, status])
+  @@index([schoolId, recipientId, createdAt])
 }
 
 /// Bank pertanyaan sekolah; versi instrumen lengkap disimpan terpisah, bukan menafsir ulang jawaban lama.

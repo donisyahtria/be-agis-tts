@@ -282,11 +282,12 @@ Siswa: POST /api/messages
   → sendMessage(req.user, input)
       cek Message dengan id yang sama
       jika retry dengan pemilik/topik/isi cocok: created=false
-      jika pesan baru: simpan studentId dari session dan sharedText bila diminta
+      validasi recipientId sebagai guru aktif pada sekolah yang sama
+      jika pesan baru: simpan studentId, recipientId, dan sharedText bila diminta
   → route mengirim 201 atau 200
 
 Guru: GET /api/state
-  → state service menyusun db.inbox beserta revision tiap pesan
+  → db.inbox memuat pesan tanpa tujuan lama atau pesan dengan recipientId milik guru itu
 
 Guru: PATCH /api/messages/:id
   → signedIn → teacherOnly → replyInput.parse()
@@ -298,7 +299,9 @@ Siswa: GET /api/state melalui Perbarui data
   → frontend menampilkan balasan
 ```
 
-ID Message berupa string yang dikirim frontend agar server mengenali retry. ID yang sudah digunakan untuk pemilik, topik, atau isi berbeda menghasilkan 409. Retry yang cocok mengembalikan hasil pesan yang sudah ada; tidak mengedit pesan itu sebagai pengiriman baru.
+`db.gurus` untuk siswa hanya berisi ID dan nama guru aktif di sekolah akun tersebut. Formulir memilih salah satunya sebagai `recipientId`; backend memvalidasi sekolah dan peran sebelum menyimpan. Pesan baru hanya tampil di inbox guru yang dituju. Pesan lama (`recipientId = null`) tetap tampil ke semua guru BK sekolah agar riwayat yang ada tetap dapat ditangani. `recipientId` opsional pada API untuk kompatibilitas klien lama.
+
+ID Message berupa string yang dikirim frontend agar server mengenali retry. ID yang sudah digunakan untuk pemilik, tujuan, topik, atau isi berbeda menghasilkan 409. Retry yang cocok mengembalikan hasil pesan yang sudah ada; tidak mengedit pesan itu sebagai pengiriman baru.
 
 Ada dua jalur berbagi yang berbeda:
 
@@ -315,6 +318,7 @@ Server mengambil salinan refleksi dari User yang dikenali session. Browser mengi
 erDiagram
   User ||--o{ Session : memiliki
   User ||--o{ Message : mengirim
+  User o|--o{ Message : menerima
 ```
 
 Diagram inti di atas hanya menunjukkan hubungan User, Session dan Message. Pada schema terbaru, Classroom, SchoolState dan User juga terhubung ke School melalui schoolId. Nama kelas unik dalam sekolah. User.cls dicocokkan pada level aplikasi, sedangkan User.school hanya teks profil legacy. Batas akses adalah relasi schoolId, bukan teks profil. Resource baru dan model lengkap dijelaskan pada backend-tahap-pdf.md.
@@ -327,7 +331,7 @@ Diagram inti di atas hanya menunjukkan hubungan User, Session dan Message. Pada 
 | `SchoolState` | Satu record per sekolah untuk konten bersama                   | Seed, school service, state service.                    |
 | `Message`     | Konsultasi siswa, salinan refleksi, balasan/status terakhir | Message service, state service, reset data siswa.       |
 
-Field `User.sessions` dan `User.messages` pada schema adalah field relasi Prisma. Foreign key fisiknya berada pada `Session.userId` dan `Message.studentId`. `onDelete: Cascade` berarti penghapusan record User ikut menghapus record terkait; endpoint reset data belajar saat ini tidak menghapus User.
+Field `User.sessions`, `User.messages`, dan `User.receivedMessages` pada schema adalah field relasi Prisma. Foreign key fisiknya berada pada `Session.userId`, `Message.studentId`, dan `Message.recipientId`. Penghapusan siswa menghapus pesannya; penghapusan guru tujuan mengosongkan penerima agar riwayat pesan tetap tersimpan dan dapat dilihat sekolah. Endpoint reset data belajar saat ini tidak menghapus User.
 
 ### Data belajar: User.data
 

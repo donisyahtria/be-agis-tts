@@ -27,7 +27,7 @@ API berjalan di http://127.0.0.1:3001; pemeriksaan HTTP di `/api/health`. Jalank
 
 ## Deploy Railway + Neon
 
-Untuk frontend yang sudah online di Vercel, ikuti [panduan Railway + Neon](docs/deploy-railway.md). Railway menjalankan `npm start` dengan `NODE_ENV=production` dan `PORT` otomatis; server produksi mendengarkan pada `0.0.0.0`. Tabel, seed dan admin awal disiapkan dari terminal lokal dengan `production:prepare -- --apply` ke Neon sebelum layanan digunakan.
+Untuk frontend yang sudah online di Vercel, ikuti [panduan Railway + Neon](docs/deploy-railway.md). Railway menjalankan `npm start` dengan `NODE_ENV=production` dan `PORT` otomatis; server produksi mendengarkan pada `0.0.0.0`. Setup awal menjalankan `production:prepare -- --apply` ke Neon. Untuk perubahan schema setelahnya, gunakan `production:prepare -- --migrate-only` agar migrasi diterapkan tanpa menjalankan seed atau mengubah akun admin.
 
 ## Alternatif deploy backend Vercel + Neon
 

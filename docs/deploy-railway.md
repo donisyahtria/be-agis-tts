@@ -41,22 +41,24 @@ Push perubahan `src/index.js` yang mengaktifkan `0.0.0.0` di produksi. Di Railwa
 
 Karena frontend/backend sudah menjadi dua repo, Root Directory backend adalah `/` (root repo), bukan `/backend`. Pada Settings service pastikan:
 
-| Pengaturan | Nilai |
-| --- | --- |
-| Build Command | `npm run build` |
-| Start Command | `npm start` |
-| Healthcheck Path | `/api/health` |
+| Pengaturan       | Nilai           |
+| ---------------- | --------------- |
+| Build Command    | `npm run build` |
+| Start Command    | `npm start`     |
+| Healthcheck Path | `/api/health`   |
 
 Railway menyediakan `PORT` otomatis; jangan menyalin `PORT=3001` dari `.env` lokal. Build menghasilkan Prisma Client, tidak menjalankan migrasi atau bootstrap admin. Konfigurasi build/deploy diatur lewat dashboard.
 
+Untuk menerapkan perubahan schema pada database Neon yang sudah dipakai, dari repo backend lokal jalankan `npm.cmd run production:prepare -- --migrate-only`. Opsi ini memakai `DIRECT_DATABASE_URL` dari `.env.production` dan hanya menjalankan migrasi yang belum diterapkan; seed kelas dan bootstrap admin tidak dijalankan. Periksa target dan file `.env.production` sebelum menjalankannya.
+
 Tambahkan **Variables** khusus service backend:
 
-| Nama | Nilai |
-| --- | --- |
+| Nama           | Nilai                                                                |
+| -------------- | -------------------------------------------------------------------- |
 | `DATABASE_URL` | Connection string **pooled** Neon yang sama dengan `.env.production` |
-| `APP_ORIGIN` | `https://timetostudy-olive.vercel.app` |
-| `NODE_ENV` | `production` |
-| `SEED_DEMO` | `false` |
+| `APP_ORIGIN`   | `https://timetostudy-olive.vercel.app`                               |
+| `NODE_ENV`     | `production`                                                         |
+| `SEED_DEMO`    | `false`                                                              |
 
 Untuk Prisma 6, `connection_limit=1` dapat ditambahkan ke pooled URL; pakai `&` jika URL sudah memiliki `?`. `DIRECT_DATABASE_URL` dan `ADMIN_*` tidak dibutuhkan runtime Railway karena persiapan dilakukan dari laptop. Jangan menyalin seluruh `.env` lokal ke Railway.
 

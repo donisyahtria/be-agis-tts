@@ -1,4 +1,4 @@
-/** Siapkan database produksi secara eksplisit. Default hanya validasi; --apply menjalankan migrasi/seed/bootstrap. */
+/** Periksa database produksi secara eksplisit; --apply setup penuh, --migrate-only hanya menjalankan migrasi. */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -76,15 +76,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let stage = 'validasi';
   try {
     const args = process.argv.slice(2);
-    if (args.some((a) => a !== '--apply'))
+    if (args.some((a) => !['--apply', '--migrate-only'].includes(a)))
       throw Error(
-        'Argumen tidak dikenal. Gunakan tanpa argumen untuk cek atau --apply untuk menyiapkan DB produksi.',
+        'Argumen tidak dikenal. Gunakan tanpa argumen untuk cek, --migrate-only untuk migrasi saja, atau --apply untuk setup lengkap.',
       );
+    if (args.includes('--apply') && args.includes('--migrate-only'))
+      throw Error('Pilih salah satu: --apply atau --migrate-only.');
     const root = fileURLToPath(new URL('../', import.meta.url));
     const input = parse(await readFile(root + '.env.production', 'utf8'));
     validateProduction(input);
     console.log('Konfigurasi produksi lolos validasi. Koneksi dan password tidak ditampilkan.');
-    if (args.includes('--apply')) {
+    if (args.includes('--apply') || args.includes('--migrate-only')) {
+      const migrateOnly = args.includes('--migrate-only');
       const env = {
         ...process.env,
         ...input,
@@ -92,21 +95,26 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         NODE_ENV: 'production',
         SEED_DEMO: 'false',
       };
-      for (const [name, command] of [
-        ['migrasi', ['node_modules/prisma/build/index.js', 'migrate', 'deploy']],
-        ['seed', ['prisma/seed.js']],
-        ['admin awal', ['scripts/create-admin.mjs']],
-      ]) {
+      const steps = migrateOnly
+        ? [['migrasi', ['node_modules/prisma/build/index.js', 'migrate', 'deploy']]]
+        : [
+            ['migrasi', ['node_modules/prisma/build/index.js', 'migrate', 'deploy']],
+            ['seed', ['prisma/seed.js']],
+            ['admin awal', ['scripts/create-admin.mjs']],
+          ];
+      for (const [name, command] of steps) {
         stage = name;
         execFileSync(process.execPath, command, { cwd: root, env, stdio: 'pipe' });
         console.log('Selesai:', name);
       }
       console.log(
-        'Tabel, data awal dan admin siap. Deploy backend memakai DATABASE_URL pooled, lalu jalankan uji HTTPS frontend.',
+        migrateOnly
+          ? 'Migrasi selesai. Seed dan akun admin tidak dijalankan.'
+          : 'Tabel, data awal dan admin siap. Deploy backend memakai DATABASE_URL pooled, lalu jalankan uji HTTPS frontend.',
       );
     } else
       console.log(
-        'Belum terhubung/mengubah database. Setelah meninjau target: npm.cmd run production:prepare -- --apply',
+        'Belum terhubung/mengubah database. Migrasi saja: npm.cmd run production:prepare -- --migrate-only. Setup lengkap: npm.cmd run production:prepare -- --apply.',
       );
   } catch (error) {
     // Error eksekusi Prisma dapat mengandung detail koneksi; jangan mencetak pesan/stack child process.
