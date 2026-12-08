@@ -18,6 +18,8 @@ const userSelect = {
   active: true,
   schoolRecord: { select: { name: true } },
 };
+// Setiap sekolah baru langsung mendapat tingkat kelas umum SMA; tidak perlu input manual ke tabel Classroom.
+const DEFAULT_CLASS_LEVELS = ['X', 'XI', 'XII'];
 const safeUser = ({ schoolRecord, ...u }) => ({ ...u, schoolName: schoolRecord?.name || '' });
 const scope = (q) => (q.schoolId ? { schoolId: q.schoolId } : {});
 export async function adminSchools() {
@@ -43,6 +45,10 @@ export function changeSchool(user, id, input) {
       ? await tx.school.update({ where: { id }, data: input })
       : await tx.school.create({ data: input });
     if (!id) {
+      await tx.classroom.createMany({
+        data: DEFAULT_CLASS_LEVELS.map((name) => ({ schoolId: result.id, name, open: true })),
+        skipDuplicates: true,
+      });
       await tx.schoolState.create({
         data: {
           id: result.id,

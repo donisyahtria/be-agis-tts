@@ -166,6 +166,11 @@ Awalan `/api` dipasang `app.js`. `routes/index.js` menambahkan `/auth`, `/studen
 
 ## 7. Alur daftar, login, session, dan logout
 
+Saat admin membuat sekolah lewat `POST /api/admin/schools`, `admin.service.js` membuat
+`SchoolState`, pertanyaan awal, serta kelas terbuka X, XI, dan XII dalam transaksi yang sama.
+Migrasi `20261208164153_default_school_classes` mengisi tingkat kelas yang belum ada pada
+sekolah lama; `ON CONFLICT DO NOTHING` mempertahankan kelas dan statusnya yang sudah tersimpan.
+
 ### Daftar
 
 ```text

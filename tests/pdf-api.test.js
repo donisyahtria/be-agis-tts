@@ -96,6 +96,20 @@ before(async () => {
       201,
     )
   ).id;
+  assert.deepEqual(
+    (
+      await prisma.classroom.findMany({
+        where: { schoolId: schoolB },
+        orderBy: { name: 'asc' },
+        select: { name: true, open: true },
+      })
+    ).map((classroom) => classroom),
+    [
+      { name: 'X', open: true },
+      { name: 'XI', open: true },
+      { name: 'XII', open: true },
+    ],
+  );
   await prisma.classroom.create({ data: { schoolId: schoolB, name: 'X-1' } });
   teacherA = await addUser('guru', 'teacher-a');
   teacherB = await addUser('guru', 'teacher-b', schoolB);
@@ -139,7 +153,9 @@ test('peran admin terpisah, sekolah/kelas sama tidak mencampur data dan session 
   const schools = await ok('guest', '/public/schools');
   assert.equal(schools.items.length, 2);
   assert.equal(
-    schools.items.every((s) => s.classes[0].name === 'X-1'),
+    schools.items.every((s) =>
+      ['X', 'XI', 'XII'].every((name) => s.classes.some((c) => c.name === name)),
+    ),
     true,
   );
   await ok(
@@ -151,7 +167,7 @@ test('peran admin terpisah, sekolah/kelas sama tidak mencampur data dan session 
   );
   const other = await ok('teacherB', '/state');
   assert.equal(other.db.inbox.length, 0);
-  assert.equal(other.db.classes[0].siswa, 1);
+  assert.equal(other.db.classes.find((classroom) => classroom.n === 'X-1').siswa, 1);
   assert.equal(
     (
       await request('teacherB', '/messages/1780000000001', 'PATCH', {
@@ -164,7 +180,7 @@ test('peran admin terpisah, sekolah/kelas sama tidak mencampur data dan session 
   );
   const state = await ok('teacherA', '/state');
   assert.equal(state.db.inbox.length, 1);
-  assert.equal(state.db.classes[0].siswa, 1);
+  assert.equal(state.db.classes.find((classroom) => classroom.n === 'X-1').siswa, 1);
   await ok('teacherA', '/school', 'PUT', {
     revision: state.schoolRevision,
     classes: [{ n: 'X-1', open: false }],
